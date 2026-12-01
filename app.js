@@ -124,14 +124,14 @@ function workView() {
   ${working ? btn('finish','作業終了','','primary wide work-end') : ''}
   ${d.running ? `<section class="card">
     <h2>${dayLabel(d.day)}</h2><p class="break">${esc(d.machineName || machineName || d.machineId)} · ${esc(d.site)}</p>
-    <p>鶴居　${d.tsurui ? 'あり' : 'なし'}</p>
+    <p>鶴居協議会　${d.tsurui ? 'あり' : 'なし'}</p>
   </section>` : `<section class="card">
   ${field('draft','day','作業日',d.day,`type="date" ${editable ? '' : 'disabled'}`)}
   <label>作業機械<select data-target="draft" name="machineId" ${editable ? '' : 'disabled'}>
   <option value="">選択してください</option>${machines.map(m => `<option value="${esc(m.id)}" ${m.id === d.machineId ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
   ${field('draft','site','作業先',d.site,`list="sites" maxlength="100" autocomplete="off" ${editable ? '' : 'disabled'}`)}
   <datalist id="sites">${sites.map(site => `<option value="${esc(site)}"></option>`).join('')}</datalist>
-  <label class="check"><input type="checkbox" data-target="draft" name="tsurui" ${(match?.tsurui ?? d.tsurui) ? 'checked' : ''} ${match ? 'disabled' : ''}>鶴居加算</label>
+  <label class="check"><input type="checkbox" data-target="draft" name="tsurui" ${(match?.tsurui ?? d.tsurui) ? 'checked' : ''} ${match ? 'disabled' : ''}>鶴居協議会加算</label>
   <p id="match" class="muted">${match && !d.partId ? '同じ日・機械・作業先の日誌に追加します。' : ''}</p></section>`}
   <section class="card"><h2>開始</h2>${timeInput(d,'start','開始時刻')}
   ${field('draft','first','開始アワメーター',d.first,'inputmode="decimal"')}</section>
@@ -199,7 +199,7 @@ function detailView() {
   return `<div class="between"><h1>作業日誌</h1>${btn('list','一覧に戻る','','compact')}</div>
     ${pagination}
     <section class="card"><h2>${dayLabel(journal.day)}</h2><p class="break">作業機械　${esc(journal.machine)}</p><p class="break">作業先　${esc(journal.site)}</p>
-    <p>鶴居　${journal.tsurui ? 'あり' : 'なし'}</p></section>
+    <p>鶴居協議会　${journal.tsurui ? 'あり' : 'なし'}</p></section>
     ${group('作業時間',journal.parts.map((p,i)=>row(i,esc(p.start)+'〜'+esc(p.end),h(t.parts[i].mins,60))),h(t.mins,60))}
     ${group('アワメーター',journal.parts.map((p,i)=>row(i,(H.meter(p.first)/10).toFixed(1)+'〜'+(H.meter(p.last)/10).toFixed(1),h(t.parts[i].tenths,10))),h(t.tenths,10))}
     <section class="card"><h2>料金計算</h2>${feeLine('機械使用料',t.machineRate,t.tenths,10,t.machineFee)}
@@ -213,14 +213,16 @@ function detailView() {
     ${[...data.machines, ...(!data.machines.some(m=>m.id===journal.machineId) ? [{id:journal.machineId,name:journal.machine}] : [])].map(m=>
       `<option value="${esc(m.id)}" ${m.id===journal.machineId?'selected':''}>${esc(m.name)}</option>`).join('')}</select></label>
     ${field('editor','site','作業先',journal.site,'maxlength="100" required')}
-    <label class="check"><input type="checkbox" name="tsurui" ${journal.tsurui?'checked':''}>鶴居加算</label>
+    <label class="check"><input type="checkbox" name="tsurui" ${journal.tsurui?'checked':''}>鶴居協議会加算</label>
     ${field('editor','machineRate','この日誌の機械単価（円/h）',journal.rates.machine,'type="number" min="0" max="1000000" step="1"')}
     ${field('editor','operatorRate','この日誌のオペレーター単価（円/h）',journal.rates.operator,'type="number" min="0" max="1000000" step="1"')}
     <button>日誌情報を保存</button></form>
     ${journal.parts.map((p,i)=>`<div class="between total"><span>${mark(i)} ${esc(p.start)}〜${esc(p.end)}</span>
     <div class="row">${btn('edit-part','編集',idAttr(p.id),'compact')}${btn('remove-part','削除',idAttr(p.id),'danger compact')}</div></div>`).join('')}
     ${btn('remove-journal','日誌を削除',idAttr(journal.id),'danger spaced')}</details>
-    ${pagination}`;
+    ${pagination}
+    <section class="card spaced"><h2>トラクター運転日報</h2>
+    ${btn('report-open',journal.tractorReport?'運転日報を開く':'運転日報を作成',idAttr(journal.id),'primary wide')}</section>`;
 }
 function settingsView() {
   const rates = 'type="number" min="0" max="1000000" step="1"';
@@ -232,7 +234,7 @@ function settingsView() {
     ${m.id ? btn('remove-machine','削除',idAttr(m.id),'danger') : ''}</div></form>`;
   return `<h1>設定</h1><form class="card" data-form="rates"><h2>共通の時間単価</h2>
   ${field('editor','operator','オペレーター料金（円/h）',data.operator,rates)}
-  ${field('editor','extra','鶴居加算（円/h）',data.extra,rates + ' required')}
+  ${field('editor','extra','鶴居協議会加算（円/h）',data.extra,rates + ' required')}
   <button>単価を保存</button></form>
   ${data.machines.map(machineForm).join('')}${machineForm()}
   <form class="card" data-form="connection"><h2>Googleスプレッドシート</h2>
@@ -241,13 +243,14 @@ function settingsView() {
   <button>接続設定を保存</button></form>${syncControl()}${conflictCards()}`;
 }
 function render() {
-  const views = {work:workView,list:listView,detail:detailView,settings:settingsView,recent:() =>
+  clearReportOutput();
+  const views = {report:reportView,work:workView,list:listView,detail:detailView,settings:settingsView,recent:() =>
     '<h1>続きから</h1>' +
     ([...live()].sort((a,b)=>b.day.localeCompare(a.day)||b.created-a.created).map(journalButton).join('') ||
       '<p class="muted">引き継げる日誌がありません。</p>')};
   main.innerHTML = views[screen]();
   document.querySelectorAll('.nav button').forEach(button => {
-    const active = screen === 'detail' || screen === 'recent' ? 'list' : screen;
+    const active = screen === 'detail' || screen === 'recent' || screen === 'report' ? 'list' : screen;
     if (active === button.dataset.action) button.setAttribute('aria-current','page');
     else button.removeAttribute('aria-current');
   });
@@ -362,7 +365,14 @@ async function sync() {
         if (index >= 0 && next.journals[index].dirty) continue;
         if (!record.deleted && H.findJournal(next.journals.filter(j=>j.id!==record.id),record)) continue;
         if (index < 0) next.journals.push(record);
-        else next.journals[index] = record;
+        else {
+          const localReport = next.journals[index].tractorReport;
+          next.journals[index] = record;
+          if (localReport && !record.deleted && !record.tractorReport) {
+            record.tractorReport = localReport;
+            if (result.tractorReports) touch(record);
+          }
+        }
       }
     });
     syncStatus = result.conflicts.length ?
@@ -384,7 +394,7 @@ function conflictCards() {
     const remote = j.conflict.remote;
     const summary = record => !record || record.deleted ? '<p>削除済み</p>' :
       `<p class="break">${dayLabel(record.day)}　${esc(record.machine)} · ${esc(record.site)}</p>
-      <p>鶴居 ${record.tsurui ? 'あり' : 'なし'}　合計 ${yen(H.totals(record).total)}</p>` +
+      <p>鶴居協議会 ${record.tsurui ? 'あり' : 'なし'}　合計 ${yen(H.totals(record).total)}</p>` +
       record.parts.map(p=>`<p>${esc(p.start)}〜${esc(p.end)}　${esc(p.first)}〜${esc(p.last)}</p>`).join('');
     return `<details class="card"><summary>同期の競合を確認</summary><h2>端末</h2>${summary(j)}
       <h2>スプレッドシート側</h2>${summary(remote)}
@@ -398,6 +408,8 @@ document.addEventListener('click', async event => {
   try {
     if (action === 'recent' && data.draft?.running) reserveDraft();
     if (['work','list','settings','recent'].includes(action)) navigate(action);
+    if (action === 'report-open' && current(id)) { detailId = id; navigate('report'); }
+    if (action === 'report-share' || action === 'report-print') await reportAction(action);
     if (action === 'new') startDraft();
     if (action === 'open') showDetail(current(id), screen === 'list' || screen === 'detail');
     if (action === 'resume' || action === 'resume-today') {
@@ -490,6 +502,10 @@ main.addEventListener('submit', event=>{
   event.preventDefault();
   const form = event.target;
   const fields = new FormData(form);
+  if (form.dataset.form === 'report') {
+    saveReport(form, fields).catch(error=>notice(error.message));
+    return;
+  }
   const get = key => String(fields.get(key) ?? '').trim();
   try {
     change(next => {
@@ -546,5 +562,5 @@ window.addEventListener('storage', event=>{
   render();
   notice('別のタブで保存された内容を表示しました。');
 });
-render();
+window.addEventListener('DOMContentLoaded', render);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>{});
