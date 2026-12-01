@@ -24,7 +24,7 @@
   }
 
   function commonName(journal,partIds,key) {
-    const names = new Set(journal.parts.filter(part=>partIds.includes(part.id)).map(part=>part[key] ?? (key === 'beneficiary' && journal.site.length <= H.partDetailLimits.beneficiary ? journal.site : '')));
+    const names = new Set(journal.parts.filter(part=>partIds.includes(part.id)).map(part=>part[key] || (key === 'beneficiary' && journal.site.length <= H.partDetailLimits.beneficiary ? journal.site : '')));
     return names.size === 1 ? [...names][0] : '';
   }
 
