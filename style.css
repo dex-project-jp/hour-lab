@@ -17,7 +17,6 @@ input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and
   text-align:left;
 }
 @media(max-width:360px){.grid3{gap:5px}.grid3 select{padding-inline:5px}}
-.work-end{min-height:52px;margin-bottom:12px}
 
 @font-face {
   font-family: ReportJP;
@@ -57,3 +56,35 @@ form[data-form="report"] textarea {
   body.printing-report #report-preview > :not(#report-sheet) { display: none !important; }
   body.printing-report #report-sheet svg { width: 210mm; height: 296.9mm; break-inside: avoid; }
 }
+
+.choice-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+.choice-field .picker { max-width: min(36vw, 10.5rem); }
+.choice-field .picker select { text-overflow: ellipsis; }
+.work-details { align-items: end; }
+#work-finish { scroll-margin-top: 12px; }
+#work-finish .primary { margin-top: 8px; }
+.beneficiary-link { margin: 12px 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+#report-download {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 11px;
+}
+
+html { scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+#message { pointer-events: none; }

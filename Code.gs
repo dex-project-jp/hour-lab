@@ -60,7 +60,7 @@ function doPost(event) {
       SpreadsheetApp.flush();
       props.setProperty('HOUR_LAB_PROJECTED','1');
     }
-    return json_({ok:true,tractorReports:true,ack:result.ack,conflicts:result.conflicts,records});
+    return json_({ok:true,tractorReports:true,workDetails:true,ack:result.ack,conflicts:result.conflicts,records});
   } catch (error) {
     return json_({ok:false,error:error.message === 'INVALID' ? '記録の形式を確認してください。' :
       '同期処理に失敗しました。再度お試しください。'});
@@ -80,6 +80,7 @@ const num_ = (value,min,max) => Number.isSafeInteger(value) && value >= min && v
 const rate_ = value => value === null || num_(value,0,1000000);
 const clock_ = value => /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
   ? Number(value.slice(0,2))*60+Number(value.slice(3)) : NaN;
+const partDetailLimits_ = {driver:24,beneficiary:36,work:20};
 const meter_ = value => /^\d{1,9}(\.\d)?$/.test(value) ? Math.round(Number(value)*10) : NaN;
 function key_(j) {
   return JSON.stringify([j.day,j.machineId,j.site.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()]);
@@ -103,7 +104,13 @@ function clean_(j) {
     if (!id_(p.id) || ids.has(p.id) || !(start >= previous && end > start && last >= first)) throw Error('INVALID');
     previous = end;
     ids.add(p.id);
-    return {id:p.id,start:p.start,end:p.end,first:String(p.first),last:String(p.last)};
+    const part = {id:p.id,start:p.start,end:p.end,first:String(p.first),last:String(p.last)};
+    for (const [key,max] of Object.entries(partDetailLimits_)) {
+      if (p[key] === undefined) continue;
+      if (typeof p[key] !== 'string' || p[key].length > max) throw Error('INVALID');
+      part[key] = p[key];
+    }
+    return part;
   });
   const result = {id:j.id,day:j.day,machineId:j.machineId,machine:j.machine,site:j.site,
     tsurui:j.tsurui,rates:{machine:j.rates.machine,operator:j.rates.operator,extra:j.rates.extra},
@@ -159,6 +166,15 @@ function apply_(records, changes) {
     }
     // Older clients omit the optional report. Preserve it when accepting their journal edits.
     if (!j.deleted && !j.tractorReport && old?.tractorReport) j.tractorReport = old.tractorReport;
+    if (!j.deleted && old) {
+      const previousParts = new Map(old.parts.map(part=>[part.id,part]));
+      for (const part of j.parts) {
+        const previous = previousParts.get(part.id);
+        for (const key of Object.keys(partDetailLimits_)) {
+          if (part[key] === undefined && previous?.[key] !== undefined) part[key] = previous[key];
+        }
+      }
+    }
     if (JSON.stringify(j).length > 45000) throw Error('INVALID');
     if (old && !old.deleted) active.delete(key_(old));
     j.version += 1;

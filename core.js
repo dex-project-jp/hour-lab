@@ -39,7 +39,21 @@
     return { parts, mins, tenths, machineRate, machineFee, operatorFee,
       total: machineFee === null || operatorFee === null ? null : machineFee + operatorFee };
   }
-  const api = { clock, minutes, timeAt, meter, journalKey, findJournal, listed, validateSegment, totals };
+  const partDetailLimits = {driver:24, beneficiary:36, work:20};
+  function retainPartDetails(parts,previous) {
+    const byId = new Map(previous.map(part=>[part.id,part]));
+    let retained = false;
+    for (const part of parts) {
+      const old = byId.get(part.id);
+      for (const key of Object.keys(partDetailLimits)) {
+        if (part[key] !== undefined || old?.[key] === undefined) continue;
+        part[key] = old[key];
+        retained = true;
+      }
+    }
+    return retained;
+  }
+  const api = { partDetailLimits, retainPartDetails, siteKey, clock, minutes, timeAt, meter, journalKey, findJournal, listed, validateSegment, totals };
   if (typeof module === 'object') module.exports = api;
   else root.Hour = api;
 })(this);

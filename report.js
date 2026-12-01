@@ -19,8 +19,13 @@
   function create(journal, previous, id) {
     return previous || {
       id, journalIds: [journal.id], partIds: journal.parts.map(part => part.id),
-      values: {beneficiary: journal.site}, rows: {}, includeExtra: true
+      values: {}, rows: {}, includeExtra: true
     };
+  }
+
+  function commonName(journal,partIds,key) {
+    const names = new Set(journal.parts.filter(part=>partIds.includes(part.id)).map(part=>part[key] || ''));
+    return names.size === 1 ? [...names][0] : '';
   }
 
   function reportData(journal, report) {
@@ -36,7 +41,8 @@
     const rows = parts.map((part, i) => ({
       ...part, ...totals.parts[i], input: report.rows[part.id] || {}
     }));
-    return {rows, totals, extra, total};
+    const tsurui = journal.tsurui ? `2,000円 × ${decimal(totals.tenths)}時間 ＝ ${(200 * totals.tenths).toLocaleString('ja-JP')}円` : '';
+    return {rows, totals, extra, total, tsurui};
   }
 
   function imperialDate(day) {
@@ -50,7 +56,7 @@
   }
 
   function layout(journal, report) {
-    const {rows, totals, extra, total} = reportData(journal, report);
+    const {rows, totals, extra, total, tsurui} = reportData(journal, report);
     const v = report.values;
     const items = [];
     const line = (x1,y1,x2,y2) => items.push({x1,y1,x2,y2});
@@ -79,7 +85,7 @@
     });
     boxText(v.weather,75,90,43);
     boxText(v.number,105,130,43);
-    boxText(v.driver,147,200,43,3.6);
+    boxText(v.driver || commonName(journal,report.partIds,'driver'),147,200,43,3.6);
 
     horizontal(86,29);
     divider(29,48,125);
@@ -167,7 +173,7 @@
     rows.forEach((row,i)=>{
       const y = 153+i*15;
       const input = row.input;
-      boxText(input.work ?? journal.machine,16,68,y,3.6);
+      boxText(input.work || row.work,16,68,y,3.6);
       duration(row.mins,y);
       runtime(row.tenths,y);
       boxText(input.bales,122,146,y,3.5,'right');
@@ -198,14 +204,19 @@
     fuel('exempt',146,160);
     fuel('taxed',160,174);
     boxText('特記作業及修理等',16,134,251,3.6,'left');
-    (v.notes || '').split('\n').forEach((row,i)=>boxText(row,16,134,257+i*4.6,3.3,'left'));
+    const notes = (v.notes || '').split('\n');
+    if (notes.length > 6) throw Error('特記事項は6行以内にしてください。');
+    notes.forEach((row,i)=>boxText(row,16,134,257+i*(tsurui?3.45:4.6),tsurui?3.05:3.3,'left'));
+    if (tsurui) {
+      boxText('鶴居協議会',16,49,280,3.25,'left');
+      boxText(tsurui,49,134,280,3.25,'left');
+    }
     divider(146,245,282);
     horizontal(255,146);
     vertical('受益者名',137,252,7.6,3.7);
     boxText('利用組合',178,200,251,3,'right');
     boxText(v.association,146,178,251,3);
-    boxText(v.beneficiary,146,200,270,4.4);
-    if ((v.notes || '').split('\n').length > 6) throw Error('特記事項は6行以内にしてください。');
+    boxText(v.beneficiary || commonName(journal,report.partIds,'beneficiary'),146,200,270,4.4);
     return items;
   }
 
@@ -240,7 +251,7 @@
     return doc.save();
   }
 
-  const api = {capacity,a4,fields,rowFields,create,reportData,layout,pdf};
+  const api = {capacity,a4,fields,rowFields,create,commonName,reportData,layout,pdf};
   if (typeof module === 'object') module.exports = api;
   else root.HourReport = api;
 })(this);
