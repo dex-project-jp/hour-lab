@@ -88,3 +88,14 @@ form[data-form="report"] textarea {
 
 html { scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 #message { pointer-events: none; }
+
+.journal-site { display: block; overflow-wrap: anywhere; }
+.site-option {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  padding-block: 4px;
+  border-top: 1px solid var(--line);
+}
+.site-remove { width: 44px; padding-inline: 0; }
+.pdf-entry-actions button { width: 100%; }
+input, select, textarea { scroll-margin-block: 12px; }

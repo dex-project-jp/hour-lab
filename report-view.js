@@ -9,18 +9,16 @@ function reportView() {
   const report = R.create(journal, journal.tractorReport, journal.id);
   const {values:v} = report;
   const t = H.totals(journal);
-  const input = (name,label,value,max,format) => {
+  const input = (name,label,value,max,format,placeholder = '') => {
     const pattern = format === 'integer' ? 'inputmode="numeric" pattern="[0-9]+"' :
       format === 'decimal' ? 'inputmode="decimal" pattern="[0-9]+([.][0-9])?"' : '';
-    return field('report',name,label,value,`maxlength="${max}" ${pattern}`);
+    return field('report',name,label,value,`maxlength="${max}" ${pattern} placeholder="${esc(placeholder)}"`);
   };
   const nameFields = R.fields.map(([key,label,max])=>{
-    if (key !== 'driver' && key !== 'beneficiary') return input(key,label,v[key],max);
-    const automatic = !v[key] && R.commonName(journal,report.partIds,key);
-    return `<div data-report-name="${key}">
-      <p class="break" data-name-auto ${automatic?'':'hidden'}>${label}　<span>${esc(automatic)}</span></p>
-      <div data-name-input ${automatic?'hidden':''}>${input(key,label,v[key],max)}</div>
-    </div>`;
+    const isName = key === 'driver' || key === 'beneficiary';
+    const automatic = isName ? R.commonName(journal,report.partIds,key) : '';
+    const control = input(key,label,v[key],max,'',automatic);
+    return isName ? `<div data-report-name>${control}</div>` : control;
   }).join('');
   const parts = journal.parts.map((part,i)=>{
     const checked = report.partIds.includes(part.id);
@@ -28,10 +26,8 @@ function reportView() {
     return `<fieldset class="report-part">
       <legend><label class="check"><input type="checkbox" name="part" value="${esc(part.id)}" ${checked?'checked':''}>
       ${mark(i)} ${esc(part.start)}〜${esc(part.end)}</label></legend>
-      ${part.work && !row.work ? `<p class="break">作業区分　${esc(part.work)}</p>` : ''}
       <details><summary>作業の追加入力</summary><div class="report-fields">${R.rowFields
-        .filter(([key])=>key!=='work' || !part.work || row.work)
-        .map(([key,label,max,format])=>input(key+'-'+part.id,label,row[key],max,format)).join('')}</div></details></fieldset>`;
+        .map(([key,label,max,format])=>input(key+'-'+part.id,label,row[key],max,format,key==='work'?part.work:'')).join('')}</div></details></fieldset>`;
   }).join('');
   const missing = report.partIds.some(id=>!journal.parts.some(part=>part.id===id));
   return `<div class="between"><h1>トラクター運転日報</h1>${btn('open','日誌に戻る',idAttr(journal.id),'compact')}</div>
@@ -70,7 +66,7 @@ function directReportView() {
   if (!journal) return btn('list','一覧に戻る');
   return `<div class="between"><h1>トラクター運転日報</h1>
     ${btn('open','日誌に戻る',idAttr(journal.id),'compact')}</div>
-    ${btn('report-open','運転日報を編集',idAttr(journal.id))}
+    ${btn('report-open','PDFを編集',idAttr(journal.id))}
     <p id="report-loading" role="status">PDFを作成中…</p>
     ${reportPreviewMarkup()}`;
 }
@@ -191,11 +187,7 @@ main.addEventListener('input', event=>{
     const partIds = new FormData(form).getAll('part');
     for (const group of form.querySelectorAll('[data-report-name]')) {
       const input = group.querySelector('input');
-      const auto = group.querySelector('[data-name-auto]');
-      const value = !input.value && R.commonName(journal,partIds,input.name);
-      auto.querySelector('span').textContent = value || '';
-      auto.hidden = !value;
-      group.querySelector('[data-name-input]').hidden = Boolean(value);
+      input.placeholder = R.commonName(journal,partIds,input.name);
     }
   }
   form.dataset.changed = 'true';

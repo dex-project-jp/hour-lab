@@ -32,19 +32,20 @@
     }));
     const mins = parts.reduce((sum, p) => sum + p.mins, 0);
     const tenths = parts.reduce((sum, p) => sum + p.tenths, 0);
-    const machineRate = journal.rates.machine === null ? null :
+    const machineRate = journal.rates.machine === null || (journal.tsurui && journal.rates.extra == null) ? null :
       journal.rates.machine + (journal.tsurui ? journal.rates.extra : 0);
     const machineFee = machineRate === null ? null : Math.round(machineRate * tenths / 10);
     const operatorFee = journal.rates.operator === null ? null : Math.round(journal.rates.operator * mins / 60);
     return { parts, mins, tenths, machineRate, machineFee, operatorFee,
       total: machineFee === null || operatorFee === null ? null : machineFee + operatorFee };
   }
-  function councilCharge(journal,tenths) {
+  function councilCharge(journal,tenths,unit = 'h') {
     if (!journal.tsurui) return null;
-    const rate = journal.rates.extra ?? 2000;
+    const rate = journal.rates.extra;
+    if (!Number.isFinite(rate)) return {amount:null,formula:'加算単価が未設定です。'};
     const amount = Math.round(rate * tenths / 10);
     const yen = value => value.toLocaleString('ja-JP') + '円';
-    return {amount, formula:`${yen(rate)} × ${(tenths/10).toFixed(1)}h ＝ ${yen(amount)}`};
+    return {amount, formula:`${yen(rate)} × ${(tenths/10).toFixed(1)}${unit} ＝ ${yen(amount)}`};
   }
   const partDetailLimits = {driver:24, beneficiary:36, work:20};
   function retainPartDetails(parts,previous) {
