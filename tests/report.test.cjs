@@ -100,3 +100,61 @@ test('PDFにA4の1ページ、日本語フォント、原本の項目を収め�
   await assert.rejects(R.pdf(R.layout(base,{...report(),values:{...report().values,weather:'☀️'}}),
     PDFLib,fontkit,font),/表示できない文字/);
 });
+
+test('選択した作業の氏名・区分と協議会の式を未入力の帳票に反映する', async()=>{
+  const journal = {...base,tsurui:true,parts:[
+    {...base.parts[0],start:'09:00',end:'10:00',first:'4742.9',last:'4746.6',
+      driver:'菊地 大輔',beneficiary:'清和 農場',work:'牧草収穫'},
+    {...base.parts[1],driver:'別の運転者',beneficiary:'別の農場'}
+  ]};
+  const draft = R.create(journal,null,journal.id);
+  assert.equal(R.commonName(journal,draft.partIds,'driver'),'');
+  draft.partIds = ['a'];
+  draft.values.notes = '点検済み\n給油あり\n確認済み\n整備済み\n異常なし\n記録済み';
+  const items = R.layout(journal,draft);
+  const text = items.map(item=>item.value);
+  for (const value of ['菊地 大輔','清和 農場','牧草収穫','鶴居協議会','2,000円 × 3.7時間 ＝ 7,400円','記録済み']) {
+    assert.ok(text.includes(value),value);
+  }
+  assert.equal(R.reportData(journal,draft).total,H.totals({...journal,parts:[journal.parts[0]]}).total);
+  const unchecked = R.layout({...journal,tsurui:false},draft).map(item=>item.value);
+  assert.ok(!unchecked.includes('鶴居協議会') && unchecked.includes('記録済み'));
+  const updated = {...journal,parts:[{...journal.parts[0],last:'4746.7'},journal.parts[1]]};
+  assert.equal(R.reportData(updated,draft).tsurui,'2,000円 × 3.8時間 ＝ 7,600円');
+  const font = fs.readFileSync(path.join(__dirname,'../vendor/NotoSansJP-Regular.ttf'));
+  const rendered = [];
+  const bytes = await R.pdf(items,PDFLib,fontkit,font,rendered);
+  assert.equal((await PDFLib.PDFDocument.load(bytes)).getPageCount(),1);
+  assert.ok(rendered.filter(item=>item.y>=257 && item.x<134).every(item=>item.y<=280));
+});
+
+test('旧日誌の氏名と作業区分は空欄で、v1.3の日報に保存済みの名前は保持する',()=>{
+  const empty = R.layout(base,R.create(base,null,base.id)).map(item=>item.value);
+  assert.ok(!empty.includes(base.site));
+  assert.ok(!empty.includes(base.machine));
+  const updated = {...base,parts:base.parts.map(part=>({...part,beneficiary:'新しい受益者'}))};
+  const saved = R.layout(updated,report()).map(item=>item.value);
+  assert.ok(saved.includes(base.site));
+  assert.ok(!saved.includes('新しい受益者'));
+});
+
+test('追加の明細情報を同期でき、旧アプリの編集と旧同期先の応答でも保持する',()=>{
+  const code = fs.readFileSync(path.join(__dirname,'../Code.gs'),'utf8');
+  const {apply} = vm.runInNewContext(code+'\n({apply:apply_})');
+  const records = [];
+  const part = {...base.parts[0],driver:'菊地 大輔',beneficiary:'清和 農場',work:'牧草収穫'};
+  const journal = {...base,parts:[part,base.parts[1]]};
+  assert.equal(apply(records,[journal]).ack[0].version,1);
+  assert.equal(records[0].parts[0].beneficiary,'清和 農場');
+  const older = {...base,version:1,mutation:'older'};
+  assert.equal(apply(records,[older]).ack[0].version,2);
+  assert.deepEqual({...records[0].parts[0]},part);
+  const response = structuredClone(base.parts);
+  assert.ok(H.retainPartDetails(response,journal.parts));
+  assert.deepEqual(response[0],part);
+  assert.ok(!H.retainPartDetails(response,journal.parts));
+  response[0].beneficiary = '';
+  assert.ok(!H.retainPartDetails(response,journal.parts));
+  assert.equal(response[0].beneficiary,'');
+  assert.throws(()=>apply(records,[{...journal,parts:[{...part,driver:'長'.repeat(25)}]}]),/INVALID/);
+});

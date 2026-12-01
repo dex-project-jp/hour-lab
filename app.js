@@ -65,16 +65,37 @@ function reserveDraft() {
     throw Error('入力途中の作業があります。保存または入力破棄してから開始してください。');
   }
 }
-function startDraft(source, originalDay = false) {
-  reserveDraft();
+const defaultDriver = '菊地 大輔';
+const knownSites = () => [...new Set([...data.sites, ...live().map(j => j.site), ...(data.beneficiaryLinks || []).map(link=>link.site)])];
+const siteLinks = site => (data.beneficiaryLinks || []).filter(link => H.siteKey(link.site) === H.siteKey(site));
+const driverNames = () => [...new Set([defaultDriver, ...(data.driverNames || []),
+  ...live().flatMap(j=>[j.tractorReport?.values?.driver,...j.parts.map(p=>p.driver)]).filter(Boolean)])];
+const beneficiaryNames = site => [...new Set([...siteLinks(site).map(link=>link.name), ...(data.beneficiaryNames || []),
+  ...(data.beneficiaryLinks || []).map(link=>link.name),
+  ...live().flatMap(j=>[j.tractorReport?.values?.beneficiary,...j.parts.map(p=>p.beneficiary)]).filter(Boolean)])];
+
+function picker(name,label,options) {
+  return `<label class="picker"><span class="visually-hidden">${label}の候補</span><select data-pick="${name}">
+    <option value="">候補から選ぶ</option>${options.map(value=>`<option value="${esc(value)}">${esc(value)}</option>`).join('')}</select></label>`;
+}
+function choiceField(name,label,value,max,options,disabled = false) {
+  return `<div class="choice-field">${field('draft',name,label,value,`maxlength="${max}" ${disabled?'disabled':''}`)}
+    ${!disabled && options.length ? picker(name,label,options) : ''}</div>`;
+}
+function freshDraft(source, originalDay = false) {
   const now = H.clock();
   const identity = {day: originalDay ? source.day : now.day, machineId: source?.machineId ?? data.machines[0]?.id ?? '',
     site: source?.site ?? ''};
   const target = source && H.findJournal(data.journals, identity);
-  const previous = (target || source)?.parts.slice(-1)[0];
-  const draft = {...identity, originalDay, tsurui: (target || source)?.tsurui ?? false,
-    start: now.time, startCapture: now.time, first: previous?.last ?? '',
-    end: '', endCapture: '', last: '', finished: false, editId: '', partId: ''};
+  const previous = (target || source)?.parts.at(-1);
+  return {...identity, originalDay, tsurui:(target || source)?.tsurui ?? false,
+    driver:data.lastDriver ?? defaultDriver, beneficiary:siteLinks(identity.site)[0]?.name ?? '', work:previous?.work ?? '',
+    start:now.time, automaticStart:!originalDay, first:previous?.last ?? '',
+    end:'', last:'', finished:false, editId:'', partId:''};
+}
+function startDraft(source, originalDay) {
+  reserveDraft();
+  const draft = freshDraft(source,originalDay);
   change(next => { next.draft = draft; });
   navigate('work');
 }
@@ -84,7 +105,7 @@ function timeChoices(key, value) {
     ['切り上げ', H.timeAt(Math.ceil(minute / 15) * 15)]];
   return options.map(([label, time]) => btn('time', `${label}<small>${time || (Number.isFinite(minute) ? '翌日' : '—')}</small>`,
     `data-key="${key}" data-time="${time}" ${time ? '' : 'disabled'}`)).join('') +
-    btn('now', '現在時刻', `data-key="${key}"`);
+    btn('now', '現在時刻を入力', `data-key="${key}"`);
 }
 function timeInput(draft, key, label) {
   return field('draft', key, label, draft[key], 'type="time"') +
@@ -95,60 +116,68 @@ function refreshTimeChoices(key) {
   if (grid) grid.innerHTML = timeChoices(key,data.draft[key]);
 }
 function workView() {
-  const d = data.draft;
-  if (!d) {
-    const last = current(data.lastWorkId) || (data.workOrder || []).slice().reverse().map(current).find(Boolean) || live().slice(-1)[0];
-    const today = H.clock().day;
-    return `<div class="between"><h1>作業入力</h1>${btn('refresh','更新')}</div>
-      <section class="card">${btn('new','＋ 新規作成','','primary wide')}</section>
-      ${last ? `<section class="card"><h2>最後の作業</h2>
-        <p>${dayLabel(last.day)}</p><p class="break">${esc(last.machine)} · ${esc(last.site)}</p>
-        <p>終了アワー　${(H.meter(last.parts.at(-1).last)/10).toFixed(1)}</p>
-        <div class="row">${btn('resume','作業の続きから',idAttr(last.id),'primary')}
-        ${last.day !== today ? btn('resume-today','今日の作業として引き継ぐ',idAttr(last.id)) : ''}</div>
-        ${last.day !== today ? '<p class="muted">「作業の続きから」は表示の日付の日誌に追加します。</p>' : ''}
-      </section>` : ''}`;
-  }
-  const match = H.findJournal(data.journals, d);
+  const d = data.draft || freshDraft();
+  const last = current(data.lastWorkId) || (data.workOrder || []).slice().reverse().map(current).find(Boolean) || live().at(-1);
+  const match = H.findJournal(data.journals,d);
   const working = d.running && !d.finished;
   const editable = !d.partId && !d.running && !d.originalDay;
   const machines = [...data.machines];
-  if (d.machineId && !machines.some(m => m.id === d.machineId)) {
-    const past = live().find(j => j.machineId === d.machineId);
-    if (past) machines.unshift({id: past.machineId, name: past.machine});
+  if (d.machineId && !machines.some(m=>m.id===d.machineId)) {
+    const past = live().find(j=>j.machineId===d.machineId);
+    if (past) machines.unshift({id:past.machineId,name:past.machine});
   }
-  const sites = [...new Set([...data.sites, ...live().map(j => j.site)])];
-  const machineName = machines.find(m => m.id === d.machineId)?.name;
-  const heading = d.partId ? '作業を編集' : working ? '作業中' : d.running ? '作業終了' : '作業入力';
-  return `<div class="between"><h1>${heading}</h1>${btn('refresh','更新')}</div>
-  ${working ? btn('finish','作業終了','','primary wide work-end') : ''}
+  const machineName = machines.find(m=>m.id===d.machineId)?.name;
+  const heading = d.partId ? '作業を編集' : working ? '作業中' : d.finished ? '日誌を確認・保存' : '作業入力';
+  return `<h1>${heading}</h1>
   ${d.running ? `<section class="card">
     <h2>${dayLabel(d.day)}</h2><p class="break">${esc(d.machineName || machineName || d.machineId)} · ${esc(d.site)}</p>
-    <p>鶴居協議会　${d.tsurui ? 'あり' : 'なし'}</p>
+    <p class="break">運転者 ${esc(d.driver || '—')}　受益者 ${esc(d.beneficiary || '—')}</p>
+    ${d.work ? `<p class="break">作業区分 ${esc(d.work)}</p>` : ''}
+    ${d.tsurui ? '<p>鶴居協議会加算あり</p>' : ''}
   </section>` : `<section class="card">
-  ${field('draft','day','作業日',d.day,`type="date" ${editable ? '' : 'disabled'}`)}
-  <label>作業機械<select data-target="draft" name="machineId" ${editable ? '' : 'disabled'}>
-  <option value="">選択してください</option>${machines.map(m => `<option value="${esc(m.id)}" ${m.id === d.machineId ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
-  ${field('draft','site','作業先',d.site,`list="sites" maxlength="100" autocomplete="off" ${editable ? '' : 'disabled'}`)}
-  <datalist id="sites">${sites.map(site => `<option value="${esc(site)}"></option>`).join('')}</datalist>
-  <label class="check"><input type="checkbox" data-target="draft" name="tsurui" ${(match?.tsurui ?? d.tsurui) ? 'checked' : ''} ${match ? 'disabled' : ''}>鶴居協議会加算</label>
-  <p id="match" class="muted">${match && !d.partId ? '同じ日・機械・作業先の日誌に追加します。' : ''}</p></section>`}
-  <section class="card"><h2>開始</h2>${timeInput(d,'start','開始時刻')}
-  ${field('draft','first','開始アワメーター',d.first,'inputmode="decimal"')}</section>
-  ${d.finished ? `<section class="card"><h2>終了</h2>${timeInput(d,'end','終了時刻')}
-  ${field('draft','last','終了アワメーター',d.last,'inputmode="decimal"')}
-  <p id="preview" class="muted"></p></section>` : ''}
-  ${working ? '' : btn(d.finished ? 'save' : 'begin', d.finished ? '保存' : '開始', '', 'primary wide')}
-  ${btn('discard','入力を破棄','','danger spaced')}`;
+  ${choiceField('site','作業先',d.site,100,knownSites(),!editable)}
+  <div class="grid work-details">
+    ${field('draft','day','作業日',d.day,`type="date" ${editable?'':'disabled'}`)}
+    <label>作業機械<select data-target="draft" name="machineId" ${editable?'':'disabled'}>
+    <option value="">選択してください</option>${machines.map(m=>`<option value="${esc(m.id)}" ${m.id===d.machineId?'selected':''}>${esc(m.name)}</option>`).join('')}</select></label>
+  </div>
+  ${choiceField('driver','運転者名',d.driver ?? (d.partId?'':data.lastDriver ?? defaultDriver),24,driverNames())}
+  ${choiceField('beneficiary','受益者名',d.beneficiary,36,beneficiaryNames(d.site))}
+  <label class="check"><input type="checkbox" data-target="draft" name="rememberBeneficiary" ${d.rememberBeneficiary?'checked':''}>この受益者を作業先の候補に登録する</label>
+  <label class="check"><input type="checkbox" data-target="draft" name="tsurui" ${(match?.tsurui ?? d.tsurui)?'checked':''} ${match?'disabled':''}>鶴居協議会加算</label>
+  <details ${d.work?'open':''}><summary>作業区分（任意）</summary>
+  ${field('draft','work','作業区分',d.work,'maxlength="20"')}</details>
+  <p id="match" class="muted" hidden></p></section>`}
+  <section class="card"><h2>開始</h2>
+  <div class="grid work-details">${field('draft','start','開始時刻',d.start,'type="time"')}
+  ${field('draft','first','開始アワーメーター',d.first,'inputmode="decimal"')}</div>
+  <div class="time-grid" data-time-for="start">${timeChoices('start',d.start)}</div></section>
+  ${working || d.finished ? `<section class="card" id="work-finish"><h2>終了</h2>
+  ${working && d.day !== H.clock().day ? '<p class="muted">表示の作業日当日の終了時刻を入力してください。</p>' : ''}
+  <div class="grid work-details">${field('draft','end','終了時刻',d.end,'type="time"')}
+  ${field('draft','last','終了アワーメーター',d.last,'inputmode="decimal"')}</div>
+  <div class="time-grid" data-time-for="end">${timeChoices('end',d.end)}</div>
+  <p id="preview" class="muted"></p>
+  ${working ? btn('finish','作業終了','','primary wide') : ''}</section>` : ''}
+  ${working ? '' : btn(d.finished?'save':'begin',d.finished?'日誌を保存':'作業開始','','primary wide')}
+  ${data.draft ? btn('discard','入力を破棄','','danger spaced') : ''}
+  ${!data.draft && last ? `<details class="card spaced"><summary>前回の作業を使う</summary>
+    <p class="break">${dayLabel(last.day)}　${esc(last.machine)} · ${esc(last.site)}</p>
+    <p class="muted">再開すると、表示の日付の日誌に作業を追加します。</p>
+    <div class="row">${btn('resume','前回の作業を再開',idAttr(last.id))}
+    ${last.day !== H.clock().day ? btn('resume-today','前回の内容で新しく記録',idAttr(last.id)) : ''}</div>
+  </details>` : ''}`;
 }
 function refreshDraftHints() {
-  const d = data.draft;
+  const d = data.draft || freshDraft();
   const match = H.findJournal(data.journals, d);
   const checkbox = main.querySelector('[name=tsurui]');
   if (checkbox) {
     checkbox.disabled = Boolean(match);
     checkbox.checked = match?.tsurui ?? d.tsurui;
-    main.querySelector('#match').textContent = match && !d.partId ? '同じ日・機械・作業先の日誌に追加します。' : '';
+    const hint = main.querySelector('#match');
+    hint.hidden = !match || Boolean(d.partId);
+    hint.textContent = '同じ日・機械・作業先の日誌に追加します。';
   }
   const preview = main.querySelector('#preview');
   if (!preview) return;
@@ -174,7 +203,7 @@ function listView() {
   const years = [...new Set([year, H.clock().day.slice(0,4), ...live().map(j => j.day.slice(0,4))])].sort().reverse();
   const options = (values, selected, label) => values.map(v =>
     `<option value="${v}" ${v === selected ? 'selected' : ''}>${label(v)}</option>`).join('');
-  return `<div class="between"><h1>作業日誌一覧</h1>${btn('refresh','更新')}</div><section class="card grid grid3">
+  return `<div class="between"><h1>作業日誌一覧</h1>${btn('refresh','端末の記録を再表示')}</div><section class="card grid grid3">
   <label>年<select data-filter="year">${options(years,year,v => v+'年')}</select></label>
   <label>月<select data-filter="month">${options(['', ...Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'))],month,v=>v ? Number(v)+'月':'全月')}</select></label>
   <label>順番<select data-filter="order">${options(['old','new'],newest?'new':'old',v=>v==='old'?'古い順':'新しい順')}</select></label>
@@ -205,7 +234,7 @@ function detailView() {
     <section class="card"><h2>料金計算</h2>${feeLine('機械使用料',t.machineRate,t.tenths,10,t.machineFee)}
     ${feeLine('オペレーター料',journal.rates.operator,t.mins,60,t.operatorFee)}
     <div class="between total"><strong>合計金額</strong><span class="number">${yen(t.total)}</span></div></section>
-    ${btn('resume','作業の続きから',idAttr(journal.id),'primary wide')}
+    ${btn('resume','この日誌に作業を追加',idAttr(journal.id),'primary wide')}
     <details class="card spaced"><summary>日誌・作業を編集</summary>
     <form data-form="journal" data-id="${esc(journal.id)}">
     ${field('editor','day','作業日',journal.day,'type="date" required')}
@@ -224,6 +253,30 @@ function detailView() {
     <section class="card spaced"><h2>トラクター運転日報</h2>
     ${btn('report-open',journal.tractorReport?'運転日報を開く':'運転日報を作成',idAttr(journal.id),'primary wide')}</section>`;
 }
+function saveLink(next,site,name,index = -1,preferred = false) {
+  const links = next.beneficiaryLinks ||= [];
+  if (index >= 0) links.splice(index,1);
+  const sameSite = link=>H.siteKey(link.site) === H.siteKey(site);
+  const duplicate = links.findIndex(link=>sameSite(link) && link.name === name);
+  if (duplicate >= 0) {
+    if (!preferred) return;
+    links.splice(duplicate,1);
+  }
+  const first = links.findIndex(sameSite);
+  if (preferred && first >= 0) links.splice(first,0,{site,name});
+  else links.push({site,name});
+}
+function beneficiarySettings() {
+  const form = (link = {}, index = -1) => `<form data-form="beneficiary-link" data-index="${index}" class="beneficiary-link">
+    <div class="grid">
+    ${field('editor','site','作業先',link.site,'maxlength="100" required')}
+    ${field('editor','beneficiary','受益者名',link.name,'maxlength="36" required')}</div>
+    <label class="check"><input type="checkbox" name="preferred" ${link.site && siteLinks(link.site)[0] === link?'checked':''}>この作業先で最初に表示する</label>
+    <div class="row"><button type="submit">${index<0?'紐づけを追加':'変更を保存'}</button>
+    ${index>=0?'<button type="submit" name="remove" class="danger" formnovalidate>紐づけを解除</button>':''}</div></form>`;
+  return `<details class="card"><summary>作業先と受益者の紐づけ</summary>
+    ${(data.beneficiaryLinks || []).map(form).join('')}${form()}</details>`;
+}
 function settingsView() {
   const rates = 'type="number" min="0" max="1000000" step="1"';
   const machineForm = (m = {}) => `<form class="card" data-form="machine" data-id="${esc(m.id)}">
@@ -236,6 +289,7 @@ function settingsView() {
   ${field('editor','operator','オペレーター料金（円/h）',data.operator,rates)}
   ${field('editor','extra','鶴居協議会加算（円/h）',data.extra,rates + ' required')}
   <button>単価を保存</button></form>
+  ${beneficiarySettings()}
   ${data.machines.map(machineForm).join('')}${machineForm()}
   <form class="card" data-form="connection"><h2>Googleスプレッドシート</h2>
   ${field('editor','url','Apps Script ウェブアプリURL',data.url,'type="url" autocomplete="off" spellcheck="false"')}
@@ -245,7 +299,7 @@ function settingsView() {
 function render() {
   clearReportOutput();
   const views = {report:reportView,work:workView,list:listView,detail:detailView,settings:settingsView,recent:() =>
-    '<h1>続きから</h1>' +
+    '<h1>前回の内容で新しく記録</h1>' +
     ([...live()].sort((a,b)=>b.day.localeCompare(a.day)||b.created-a.created).map(journalButton).join('') ||
       '<p class="muted">引き継げる日誌がありません。</p>')};
   main.innerHTML = views[screen]();
@@ -254,7 +308,7 @@ function render() {
     if (active === button.dataset.action) button.setAttribute('aria-current','page');
     else button.removeAttribute('aria-current');
   });
-  if (screen === 'work' && data.draft) refreshDraftHints();
+  if (screen === 'work') refreshDraftHints();
 }
 function editPart(id) {
   reserveDraft();
@@ -279,7 +333,14 @@ function validateOrder(parts) {
 function saveDraft() {
   const d = data.draft;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.day) || !d.site.trim() || !d.machineId) throw Error('作業日・機械・作業先を入力してください。');
+  if (d.rememberBeneficiary && !d.beneficiary?.trim()) throw Error('候補に登録する受益者名を入力してください。');
   const part = {id:d.partId || uid(), start:d.start, end:d.end, first:d.first.trim(), last:d.last.trim()};
+  for (const [key,max] of Object.entries(H.partDetailLimits)) {
+    if (d[key] === undefined) continue;
+    const value = d[key].trim();
+    if (value.length > max) throw Error('運転者名・受益者名・作業区分の文字数を確認してください。');
+    part[key] = value;
+  }
   const target = d.partId ? current(d.editId) : H.findJournal(data.journals, d);
   if (d.partId && !target?.parts.some(p=>p.id===d.partId)) throw Error('編集中の作業が見つかりません。');
   const historical = live().find(j => j.machineId === d.machineId);
@@ -301,7 +362,15 @@ function saveDraft() {
       next.lastWorkId = j.id;
       next.workOrder = [...(next.workOrder || []).filter(id=>id!==j.id),j.id];
     }
-    if (!next.sites.some(site=>site===j.site)) next.sites.push(j.site);
+    if (!next.sites.includes(j.site)) next.sites.push(j.site);
+    if (part.driver) {
+      next.driverNames = [...new Set([...(next.driverNames || []),part.driver])];
+      if (!d.partId) next.lastDriver = part.driver;
+    }
+    if (part.beneficiary) {
+      next.beneficiaryNames = [...new Set([...(next.beneficiaryNames || []),part.beneficiary])];
+      if (d.rememberBeneficiary) saveLink(next,j.site,part.beneficiary);
+    }
   });
   showDetail(j);
   notice('端末に保存しました。');
@@ -366,11 +435,14 @@ async function sync() {
         if (!record.deleted && H.findJournal(next.journals.filter(j=>j.id!==record.id),record)) continue;
         if (index < 0) next.journals.push(record);
         else {
-          const localReport = next.journals[index].tractorReport;
+          const local = next.journals[index];
+          const localReport = local.tractorReport;
           next.journals[index] = record;
-          if (localReport && !record.deleted && !record.tractorReport) {
-            record.tractorReport = localReport;
-            if (result.tractorReports) touch(record);
+          if (!record.deleted) {
+            const needsReport = localReport && !record.tractorReport;
+            if (needsReport) record.tractorReport = localReport;
+            const restoredDetails = H.retainPartDetails(record.parts,local.parts);
+            if ((needsReport && result.tractorReports) || (restoredDetails && result.workDetails)) touch(record);
           }
         }
       }
@@ -410,7 +482,6 @@ document.addEventListener('click', async event => {
     if (['work','list','settings','recent'].includes(action)) navigate(action);
     if (action === 'report-open' && current(id)) { detailId = id; navigate('report'); }
     if (action === 'report-share' || action === 'report-print') await reportAction(action);
-    if (action === 'new') startDraft();
     if (action === 'open') showDetail(current(id), screen === 'list' || screen === 'detail');
     if (action === 'resume' || action === 'resume-today') {
       const source = current(id);
@@ -422,34 +493,39 @@ document.addEventListener('click', async event => {
       render();
       notice('端末の保存データを読み込みました。');
     }
-    if (action === 'begin' || action === 'finish') {
-      const d = data.draft, now = H.clock();
-      if (!d || d.finished || (action === 'begin') === Boolean(d.running)) return;
+    if (action === 'begin') {
+      const d = data.draft || freshDraft();
+      if (d.running || d.finished) return;
+      const now = H.clock();
+      const start = d.automaticStart && d.day === now.day ? now.time : d.start;
       if (!d.day || !d.machineId || !d.site.trim() || !Number.isFinite(H.meter(d.first.trim())) ||
-          !Number.isFinite(H.minutes(d.start))) throw Error('作業日・機械・作業先・開始時刻・開始アワーを確認してください。');
-      if (action === 'begin') {
-        const existing = H.findJournal(data.journals,d);
-        if (existing && H.minutes(d.start) < H.minutes(existing.parts[existing.parts.length-1].end)) {
-          throw Error('前の作業の終了以降の開始時刻を入力してください。');
-        }
-        const machine = data.machines.find(m=>m.id===d.machineId);
-        change(next => {
-          Object.assign(next.draft, {running:true, site:d.site.trim(), tsurui:existing?.tsurui ?? d.tsurui,
-            machineName:machine?.name ?? existing?.machine ?? live().find(j=>j.machineId===d.machineId)?.machine,
-            end:'', endCapture:'', last:''});
-        });
-        navigate('work');
-        notice('開始を端末に保存しました。');
-        return;
+          !Number.isFinite(H.minutes(start))) throw Error('作業日・機械・作業先・開始時刻・開始アワーを確認してください。');
+      if (d.rememberBeneficiary && !d.beneficiary?.trim()) throw Error('候補に登録する受益者名を入力してください。');
+      const existing = H.findJournal(data.journals,d);
+      if (existing && H.minutes(start) < H.minutes(existing.parts.at(-1).end)) {
+        throw Error('前の作業の終了以降の開始時刻を入力してください。');
       }
-      change(next => { Object.assign(next.draft, {finished:true,end:d.day === now.day ? now.time : '',endCapture:d.day === now.day ? now.time : ''}); });
+      const machine = data.machines.find(m=>m.id===d.machineId);
+      change(next => {
+        next.draft = {...d, running:true, start, site:d.site.trim(), tsurui:existing?.tsurui ?? d.tsurui,
+          driver:d.driver ?? data.lastDriver ?? defaultDriver, beneficiary:d.beneficiary ?? '',
+          machineName:machine?.name ?? existing?.machine ?? live().find(j=>j.machineId===d.machineId)?.machine};
+      });
       render();
-      main.querySelector('[name=end]').closest('section').scrollIntoView({block:'start'});
-      if (d.day !== now.day) notice('作業日と取得日の違いを確認し、作業日当日の終了時刻を入力してください。');
+      main.querySelector('#work-finish').scrollIntoView({block:'start'});
+      notice('作業を開始しました。終了時に時刻とアワーメーターを入力してください。');
+    }
+    if (action === 'finish' && data.draft?.running && !data.draft.finished) {
+      const d = data.draft, now = H.clock();
+      const end = d.end || (d.day === now.day ? now.time : '');
+      H.validateSegment({...d,end,first:d.first.trim(),last:d.last.trim()});
+      change(next => Object.assign(next.draft,{finished:true,end}));
+      render();
+      main.querySelector('[data-action=save]').scrollIntoView({block:'nearest'});
     }
     if ((action === 'time' && time) || action === 'now') {
       const value = action === 'now' ? H.clock().time : time;
-      change(next => { next.draft[key] = value; });
+      updateDraft(key,value);
       main.querySelector(`[name="${key}"]`).value = value;
       refreshTimeChoices(key);
       refreshDraftHints();
@@ -481,17 +557,46 @@ document.addEventListener('click', async event => {
     if (action === 'sync') await sync();
   } catch (error) { notice(error.message); }
 });
+function updateDraft(name,value) {
+  change(next=>{
+    next.draft ||= freshDraft();
+    const draft = next.draft;
+    if (name === 'site' && H.siteKey(draft.site) !== H.siteKey(value)) {
+      draft.beneficiary = siteLinks(value)[0]?.name ?? '';
+      draft.rememberBeneficiary = false;
+    }
+    if (name === 'start') draft.automaticStart = false;
+    draft[name] = value;
+  });
+}
+function refreshBeneficiaryField() {
+  const input = main.querySelector('[name=beneficiary]');
+  input.value = data.draft.beneficiary ?? '';
+  main.querySelector('[name=rememberBeneficiary]').checked = Boolean(data.draft.rememberBeneficiary);
+  const container = input.closest('.choice-field');
+  container.querySelector('.picker')?.remove();
+  const names = beneficiaryNames(data.draft.site);
+  if (names.length) container.insertAdjacentHTML('beforeend',picker('beneficiary','受益者名',names));
+}
 main.addEventListener('input', event => {
   const input = event.target;
   if (input.dataset.target !== 'draft') return;
   try {
-    change(next=>{ next.draft[input.name] = input.type === 'checkbox' ? input.checked : input.value; });
+    updateDraft(input.name,input.type === 'checkbox' ? input.checked : input.value);
+    if (input.name === 'site') refreshBeneficiaryField();
     if (input.name === 'start' || input.name === 'end') refreshTimeChoices(input.name);
     refreshDraftHints();
   } catch (error) { notice(error.message); }
 });
 main.addEventListener('change', event=>{
   const {value,dataset} = event.target;
+  if (dataset.pick && value) {
+    const input = main.querySelector(`[data-target=draft][name="${dataset.pick}"]`);
+    input.value = value;
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    event.target.value = '';
+    return;
+  }
   if (!dataset.filter) return;
   if (dataset.filter === 'year') year = value;
   if (dataset.filter === 'month') month = value;
@@ -507,8 +612,21 @@ main.addEventListener('submit', event=>{
     return;
   }
   const get = key => String(fields.get(key) ?? '').trim();
+  const editingLink = form.dataset.form === 'beneficiary-link';
+  const removeLink = editingLink && event.submitter?.name === 'remove';
+  if (removeLink && !confirm('この作業先と受益者の紐づけを解除しますか？')) return;
   try {
     change(next => {
+      if (editingLink) {
+        const index = Number(form.dataset.index);
+        if (removeLink) next.beneficiaryLinks.splice(index,1);
+        else {
+          const site = get('site'), name = get('beneficiary');
+          if (!site || !name || site.length > 100 || name.length > 36) throw Error('作業先と受益者名を確認してください。');
+          saveLink(next,site,name,index,fields.has('preferred'));
+          next.beneficiaryNames = [...new Set([...(next.beneficiaryNames || []),name])];
+        }
+      }
       if (form.dataset.form === 'rates') {
         next.operator = rate(get('operator'));
         next.extra = rate(get('extra'));
@@ -553,7 +671,8 @@ main.addEventListener('submit', event=>{
     });
     if (form.dataset.form === 'journal') showDetail(current(form.dataset.id));
     else render();
-    notice('保存しました。');
+    if (editingLink) main.querySelector('.beneficiary-link')?.closest('details').setAttribute('open','');
+    notice(removeLink?'紐づけを解除しました。':'保存しました。');
   } catch (error) { notice(error.message); }
 });
 window.addEventListener('storage', event=>{

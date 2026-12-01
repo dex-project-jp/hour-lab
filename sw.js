@@ -1,4 +1,4 @@
-const CACHE = 'hour-lab-1.3.1';
+const CACHE = 'hour-lab-1.4.0';
 const files = ['./', './index.html', './style.css', './core.js', './app.js', './report.js', './report-view.js',
   './vendor/pdf-lib.min.js', './vendor/fontkit.umd.min.js', './vendor/NotoSansJP-Regular.ttf', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(files))));

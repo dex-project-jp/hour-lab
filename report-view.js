@@ -14,14 +14,24 @@ function reportView() {
       format === 'decimal' ? 'inputmode="decimal" pattern="[0-9]+([.][0-9])?"' : '';
     return field('report',name,label,value,`maxlength="${max}" ${pattern}`);
   };
+  const nameFields = R.fields.map(([key,label,max])=>{
+    if (key !== 'driver' && key !== 'beneficiary') return input(key,label,v[key],max);
+    const automatic = !v[key] && R.commonName(journal,report.partIds,key);
+    return `<div data-report-name="${key}">
+      <p class="break" data-name-auto ${automatic?'':'hidden'}>${label}　<span>${esc(automatic)}</span></p>
+      <div data-name-input ${automatic?'hidden':''}>${input(key,label,v[key],max)}</div>
+    </div>`;
+  }).join('');
   const parts = journal.parts.map((part,i)=>{
     const checked = report.partIds.includes(part.id);
     const row = report.rows[part.id] || {};
     return `<fieldset class="report-part">
       <legend><label class="check"><input type="checkbox" name="part" value="${esc(part.id)}" ${checked?'checked':''}>
       ${mark(i)} ${esc(part.start)}〜${esc(part.end)}</label></legend>
-      <div class="report-fields">${R.rowFields.map(([key,label,max,format])=>
-        input(key+'-'+part.id,label,row[key] ?? (key==='work'?journal.machine:''),max,format)).join('')}</div></fieldset>`;
+      ${part.work && !row.work ? `<p class="break">作業区分　${esc(part.work)}</p>` : ''}
+      <details><summary>作業の追加入力</summary><div class="report-fields">${R.rowFields
+        .filter(([key])=>key!=='work' || !part.work || row.work)
+        .map(([key,label,max,format])=>input(key+'-'+part.id,label,row[key],max,format)).join('')}</div></details></fieldset>`;
   }).join('');
   const missing = report.partIds.some(id=>!journal.parts.some(part=>part.id===id));
   return `<div class="between"><h1>トラクター運転日報</h1>${btn('open','日誌に戻る',idAttr(journal.id),'compact')}</div>
@@ -32,19 +42,20 @@ function reportView() {
     ${t.total===null?'<p role="alert">未設定の料金と金額合計は空欄で出力します。</p>':''}</section>
     <form data-form="report" data-id="${esc(journal.id)}">
       <section class="card"><h2>記載情報</h2><div class="report-fields">
-      ${R.fields.map(([key,label,max])=>input(key,label,v[key],max)).join('')}</div></section>
+      ${nameFields}</div></section>
       <section class="card"><h2>対象作業</h2>${parts}</section>
       <section class="card"><h2>移動・料金・特記事項</h2><div class="report-fields">
       ${field('report','move','移動時間（分・別記）',v.move,'type="number" min="0" max="1440" step="1"')}
       ${field('report','extra','追加料金（円）',v.extra,'type="number" min="0" max="99999999" step="1"')}</div>
       <label class="check"><input type="checkbox" name="includeExtra" ${report.includeExtra?'checked':''}>追加料金を金額合計に含める</label>
       <p class="muted">Ⓐ オペレーター料　Ⓑ 機械使用料　Ⓒ 追加料金</p>
+      ${journal.tsurui?'<p class="muted">鶴居協議会加算は、選んだ作業のアワーメーター合計から特記欄に自動記載します。</p>':''}
       <label>特記作業及修理等<textarea name="notes" rows="4" maxlength="240">${esc(v.notes)}</textarea></label></section>
-      <button class="primary wide" type="submit">保存してA4プレビュー</button>
+      <button class="primary wide" type="submit">PDFを確認</button>
     </form>
     <div id="report-error" role="alert"></div>
     <section id="report-preview" class="card spaced" hidden><h2>A4プレビュー</h2>
-      <div class="row report-actions"><a id="report-download">PDFを保存・開く</a>
+      <div class="row report-actions"><a id="report-download">PDFを保存</a>
       ${btn('report-share','PDFを共有','hidden')}${btn('report-print','印刷')}</div>
       <div id="report-sheet"></div>
     </section>`;
@@ -141,6 +152,18 @@ async function saveReport(form, fields) {
 main.addEventListener('input', event=>{
   const form = event.target.closest('form[data-form=report]');
   if (!form) return;
+  if (event.target.name === 'part') {
+    const journal = current(form.dataset.id);
+    const partIds = new FormData(form).getAll('part');
+    for (const group of form.querySelectorAll('[data-report-name]')) {
+      const input = group.querySelector('input');
+      const auto = group.querySelector('[data-name-auto]');
+      const value = !input.value && R.commonName(journal,partIds,input.name);
+      auto.querySelector('span').textContent = value || '';
+      auto.hidden = !value;
+      group.querySelector('[data-name-input]').hidden = Boolean(value);
+    }
+  }
   form.dataset.changed = 'true';
   main.querySelector('#report-preview').hidden = true;
   clearReportOutput();
