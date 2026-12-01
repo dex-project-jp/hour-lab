@@ -46,7 +46,7 @@ function reportView() {
       <label class="check"><input type="checkbox" name="includeExtra" ${report.includeExtra?'checked':''}>追加料金を金額合計に含める</label>
       <p class="muted">Ⓐ オペレーター料　Ⓑ 機械使用料　Ⓒ 追加料金</p>
       ${journal.tsurui?'<p class="muted">鶴居協議会加算は、選んだ作業のアワーメーター合計から特記欄に自動記載します。</p>':''}
-      <label>特記作業及修理等<textarea name="notes" rows="4" maxlength="240">${esc(v.notes)}</textarea></label></section>
+      <label>特記作業及修理等<textarea name="notes" rows="4">${esc(v.notes)}</textarea></label></section>
       <button class="primary wide" type="submit">PDFを確認</button>
     </form>
     ${reportPreviewMarkup()}`;
@@ -95,7 +95,9 @@ function clearReportOutput() {
 function renderReportSheet(items) {
   const markup = items.map(item=>item.value === undefined ?
     `<line x1="${item.x1}" x2="${item.x2}" y1="${item.y1}" y2="${item.y2}" stroke="#000" stroke-width=".22"/>` :
-    `<text x="${item.x}" y="${item.y}" font-size="${item.size}">${esc(item.value)}</text>`).join('');
+    `<text x="${item.x}" y="${item.y}" font-size="${item.size}">${item.emphasis
+      ? `${esc(item.value.slice(0,-item.emphasis.length))}<tspan stroke="#000" stroke-width=".16" paint-order="stroke">${esc(item.emphasis)}</tspan>`
+      : esc(item.value)}</text>`).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297" role="img" aria-label="トラクター運転日報 A4プレビュー">${markup}</svg>`;
 }
 
@@ -122,6 +124,7 @@ async function saveReport(form, fields) {
   let saved = false;
   try {
     R.reportData(journal,updated);
+    if (updated.values.notes.length > 240) throw Error('特記事項は240文字以内で入力してください。');
     for (const [key,label,max] of R.fields) {
       if (updated.values[key].length > max) throw Error(`「${label}」は${max}文字以内で入力してください。`);
     }
