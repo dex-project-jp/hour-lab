@@ -90,4 +90,14 @@ test('日誌からの直接出力は保存済みの編集内容を使用し、�
   assert.equal(app.node('#report-download').href,'blob:report');
   await app.click('report-open','journal');
   assert.match(app.main.innerHTML,/整備済み/);
+  app.node('#form').dataset.id = 'journal';
+  await app.run(`saveReport(main.querySelector('#form'), {
+    get:key=>key==='notes'?'追記したメモ':'',
+    getAll:()=>['part'], has:key=>key==='includeExtra'
+  })`);
+  assert.equal(app.read().journals[0].tractorReport.values.notes,'追記したメモ');
+  const reopened = application(app.read());
+  await reopened.click('report-direct','journal');
+  assert.match(reopened.node('#report-sheet').innerHTML,/追記したメモ/);
+  assert.equal(reopened.writes(),0);
 });
