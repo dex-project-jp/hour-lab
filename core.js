@@ -39,6 +39,13 @@
     return { parts, mins, tenths, machineRate, machineFee, operatorFee,
       total: machineFee === null || operatorFee === null ? null : machineFee + operatorFee };
   }
+  function councilCharge(journal,tenths) {
+    if (!journal.tsurui) return null;
+    const rate = journal.rates.extra ?? 2000;
+    const amount = Math.round(rate * tenths / 10);
+    const yen = value => value.toLocaleString('ja-JP') + '円';
+    return {amount, formula:`${yen(rate)} × ${(tenths/10).toFixed(1)}h ＝ ${yen(amount)}`};
+  }
   const partDetailLimits = {driver:24, beneficiary:36, work:20};
   function retainPartDetails(parts,previous) {
     const byId = new Map(previous.map(part=>[part.id,part]));
@@ -53,7 +60,7 @@
     }
     return retained;
   }
-  const api = { partDetailLimits, retainPartDetails, siteKey, clock, minutes, timeAt, meter, journalKey, findJournal, listed, validateSegment, totals };
+  const api = { councilCharge, partDetailLimits, retainPartDetails, siteKey, clock, minutes, timeAt, meter, journalKey, findJournal, listed, validateSegment, totals };
   if (typeof module === 'object') module.exports = api;
   else root.Hour = api;
 })(this);
