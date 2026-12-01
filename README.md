@@ -1,4 +1,4 @@
-# HOUR LAB v1.8
+# HOUR LAB v1.8.1
 
 農作業の時間、機械のアワメーターと料金を記録するiPhone向けPWAです。
 

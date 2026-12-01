@@ -44,7 +44,7 @@
     const rate = journal.rates.extra;
     if (!Number.isFinite(rate)) return {amount:null,formula:'加算単価が未設定です。'};
     const amount = Math.round(rate * tenths / 10);
-    const yen = value => value.toLocaleString('ja-JP') + '円';
+    const yen = value => '¥' + value.toLocaleString('ja-JP');
     return {amount, formula:`${yen(rate)} × ${(tenths/10).toFixed(1)}時間 ＝ ${yen(amount)}`};
   }
   const hasDriver = value => typeof value === 'string' && value.trim().length > 0;
