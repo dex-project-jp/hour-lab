@@ -28,6 +28,10 @@
     return names.size === 1 ? [...names][0] : '';
   }
 
+  function workLabel(journal, part, index) {
+    return part.work || (index === 0 ? journal.machine : '');
+  }
+
   function reportData(journal, report) {
     if (report.journalIds.length !== 1 || report.journalIds[0] !== journal.id) {
       throw Error('対象の日誌を確認してください。');
@@ -176,7 +180,7 @@
     rows.forEach((row,i)=>{
       const y = 153+i*15;
       const input = row.input;
-      boxText(input.work || row.work,16,68,y,5.2);
+      boxText(input.work || workLabel(journal, row, i),16,68,y,5.2);
       duration(row.mins,y);
       runtime(row.tenths,y);
       boxText(input.bales,122,146,y,3.5,'right');
@@ -293,7 +297,7 @@
     return doc.save();
   }
 
-  const api = {capacity,a4,fields,rowFields,create,commonName,reportData,layout,pdf};
+  const api = {capacity,a4,fields,rowFields,create,commonName,workLabel,reportData,layout,pdf};
   if (typeof module === 'object') module.exports = api;
   else root.HourReport = api;
 })(this);

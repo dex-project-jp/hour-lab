@@ -131,12 +131,12 @@ test('選択した作業の氏名・区分と協議会の式を未入力の帳�
   assert.ok(rendered.filter(item=>item.y>=257 && item.x<134).every(item=>item.y<=281.1));
 });
 
-test('旧日誌の受益者は作業先を使い、運転者と作業区分は空欄で、v1.3の日報に保存済みの名前は保持する',()=>{
+test('旧日誌の受益者は作業先を使い、先頭行の作業区分に機械名を使い、v1.3の日報に保存済みの名前は保持する',()=>{
   const empty = R.layout(base,R.create(base,null,base.id)).map(item=>item.value);
   assert.ok(empty.includes(base.site));
   assert.ok(!empty.includes('作業機械　' + base.machine));
   assert.ok(!empty.includes('作業先　' + base.site));
-  assert.ok(!empty.includes(base.machine));
+  assert.equal(empty.filter(value=>value===base.machine).length,1);
   const updated = {...base,parts:base.parts.map(part=>({...part,beneficiary:'新しい受益者'}))};
   const saved = R.layout(updated,report()).map(item=>item.value);
   assert.ok(saved.includes(base.site));
