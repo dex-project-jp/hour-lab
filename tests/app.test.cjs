@@ -67,7 +67,7 @@ test('作業開始を復元し、終了入力から一回で保存して運転�
   assert.equal(saved.journals[0].parts[0].beneficiary,'清和');
   assert.equal(H.totals(saved.journals[0]).mins,120);
   assert.equal(H.totals(saved.journals[0]).tenths,37);
-  assert.match(reopened.main.innerHTML,/1,800円 × 3.7時間 ＝ 6,660円/);
+  assert.match(reopened.main.innerHTML,/¥1,800 × 3.7時間 ＝ ¥6,660/);
   const next = application(saved);
   next.run("updateDraft('site','清和')");
   assert.equal(next.read().draft.beneficiary,'清和');
@@ -182,10 +182,10 @@ test('既存日誌の空欄を一括補完し、登録済みの名前と明細�
   const pdf = application({...saved,journals:[single]});
   await pdf.click('report-direct','old');
   assert.match(pdf.node('#report-sheet').innerHTML,/菊地 大輔/);
-  assert.match(pdf.node('#report-sheet').innerHTML.replace(/<[^>]+>/g,''),/2,000円 × 1.7時間 ＝ 3,400円/);
+  assert.match(pdf.node('#report-sheet').innerHTML.replace(/<[^>]+>/g,''),/¥2,000 × 1.7時間 ＝ ¥3,400/);
   assert.doesNotMatch(pdf.node('#report-sheet').innerHTML,/作業機械　|作業先　/);
   await pdf.click('open','old');
-  assert.match(pdf.main.innerHTML,/2,000円 × 1.7時間 ＝ 3,400円/);
+  assert.match(pdf.main.innerHTML,/¥2,000 × 1.7時間 ＝ ¥3,400/);
 });
 
 test('一括補完を同期しても日誌IDは増えず、空欄の応答で運転者名が消えない',async()=>{

@@ -113,19 +113,19 @@ test('選択した作業の氏名・区分と協議会の式を未入力の帳�
   draft.values.notes = '点検済み\n給油あり\n確認済み\n整備済み\n異常なし\n記録済み';
   const items = R.layout(journal,draft);
   const text = items.map(item=>item.value);
-  for (const value of ['菊地 大輔','清和 農場','牧草収穫','鶴居協議会','2,000円 × 3.7時間 ＝ 7,400円',draft.values.notes]) {
+  for (const value of ['菊地 大輔','清和 農場','牧草収穫','鶴居協議会','¥2,000 × 3.7時間 ＝ ¥7,400',draft.values.notes]) {
     assert.ok(text.includes(value),value);
   }
   assert.equal(R.reportData(journal,draft).total,H.totals({...journal,parts:[journal.parts[0]]}).total);
   const unchecked = R.layout({...journal,tsurui:false},draft).map(item=>item.value);
   assert.ok(!unchecked.includes('鶴居協議会') && unchecked.includes(draft.values.notes));
   const updated = {...journal,parts:[{...journal.parts[0],last:'4746.7'},journal.parts[1]]};
-  assert.equal(R.reportData(updated,draft).tsurui,'2,000円 × 3.8時間 ＝ 7,600円');
+  assert.equal(R.reportData(updated,draft).tsurui,'¥2,000 × 3.8時間 ＝ ¥7,600');
   const font = fs.readFileSync(path.join(__dirname,'../vendor/NotoSansJP-Regular.ttf'));
   const rendered = [];
   const bytes = await R.pdf(items,PDFLib,fontkit,font,rendered);
   assert.equal((await PDFLib.PDFDocument.load(bytes)).getPageCount(),1);
-  const amount = rendered.find(item=>item.emphasis==='7,400円');
+  const amount = rendered.find(item=>item.emphasis==='¥7,400');
   assert.ok(amount.size>=5 && amount.y<265);
   assert.equal(rendered.filter(item=>item.label==='特記事項').map(item=>item.value).join('\n'),draft.values.notes);
   assert.ok(rendered.filter(item=>item.y>=257 && item.x<134).every(item=>item.y<=281.1));
@@ -168,7 +168,7 @@ test('協議会明細は保存単価を優先し、機械使用料と合計を�
   const journal = {...base,tsurui:true,rates:{...base.rates,extra:1800}};
   const before = H.totals(journal);
   const charge = H.councilCharge(journal,37);
-  assert.deepEqual(charge,{amount:6660,formula:'1,800円 × 3.7時間 ＝ 6,660円'});
+  assert.deepEqual(charge,{amount:6660,formula:'¥1,800 × 3.7時間 ＝ ¥6,660'});
   assert.equal(R.reportData(journal,report()).totals.total,before.total);
   assert.equal(H.councilCharge({...journal,tsurui:false},37),null);
   assert.equal(H.councilCharge({...journal,rates:{...journal.rates,extra:0}},37).amount,0);
