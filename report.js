@@ -24,7 +24,7 @@
   }
 
   function commonName(journal,partIds,key) {
-    const names = new Set(journal.parts.filter(part=>partIds.includes(part.id)).map(part=>part[key] || ''));
+    const names = new Set(journal.parts.filter(part=>partIds.includes(part.id)).map(part=>part[key] || (key === 'beneficiary' && journal.site.length <= H.partDetailLimits.beneficiary ? journal.site : '')));
     return names.size === 1 ? [...names][0] : '';
   }
 
@@ -41,7 +41,7 @@
     const rows = parts.map((part, i) => ({
       ...part, ...totals.parts[i], input: report.rows[part.id] || {}
     }));
-    const tsurui = journal.tsurui ? `2,000円 × ${decimal(totals.tenths)}時間 ＝ ${(200 * totals.tenths).toLocaleString('ja-JP')}円` : '';
+    const tsurui = H.councilCharge(journal,totals.tenths)?.formula ?? '';
     return {rows, totals, extra, total, tsurui};
   }
 
@@ -69,6 +69,8 @@
     const divider = (x,from,to) => line(x,from,x,to);
     const boxText = (value,left,right,y,size,align) => text(value,left+1,y,right-left-2,size,align);
 
+    text('作業機械　' + journal.machine,16,11,184,2.7,'left');
+    text('作業先　' + journal.site,16,16,184,2.7,'left');
     text('トラクター運転日報',16,25,184,7);
     horizontal(29,59,157);
     horizontal(30,59,157);
@@ -241,7 +243,7 @@
       }
       const desired = pt(item.size);
       const size = Math.min(desired, desired*pt(item.width)/font.widthOfTextAtSize(item.value,desired));
-      if (size < pt(2.25)) throw Error('帳票の欄に収まりません。「' + item.value + '」を短くしてください。');
+      if (size < pt(item.y <= 16 ? 1.6 : 2.25)) throw Error('帳票の欄に収まりません。「' + item.value + '」を短くしてください。');
       const width = font.widthOfTextAtSize(item.value,size);
       const slack = pt(item.width)-width;
       const offset = item.align === 'right' ? slack : item.align === 'center' ? slack/2 : 0;

@@ -53,12 +53,42 @@ function reportView() {
       <label>特記作業及修理等<textarea name="notes" rows="4" maxlength="240">${esc(v.notes)}</textarea></label></section>
       <button class="primary wide" type="submit">PDFを確認</button>
     </form>
-    <div id="report-error" role="alert"></div>
+    ${reportPreviewMarkup()}`;
+}
+
+function reportPreviewMarkup() {
+  return `<div id="report-error" role="alert"></div>
     <section id="report-preview" class="card spaced" hidden><h2>A4プレビュー</h2>
       <div class="row report-actions"><a id="report-download">PDFを保存</a>
       ${btn('report-share','PDFを共有','hidden')}${btn('report-print','印刷')}</div>
       <div id="report-sheet"></div>
     </section>`;
+}
+
+function directReportView() {
+  const journal = current(detailId);
+  if (!journal) return btn('list','一覧に戻る');
+  return `<div class="between"><h1>トラクター運転日報</h1>
+    ${btn('open','日誌に戻る',idAttr(journal.id),'compact')}</div>
+    ${btn('report-open','運転日報を編集',idAttr(journal.id))}
+    <p id="report-loading" role="status">PDFを作成中…</p>
+    ${reportPreviewMarkup()}`;
+}
+
+async function openDirectReport(journal) {
+  detailId = journal.id;
+  navigate('preview');
+  const output = main.querySelector('#report-preview');
+  const loading = main.querySelector('#report-loading');
+  const errorBox = main.querySelector('#report-error');
+  try {
+    await generateReportPreview(journal,R.create(journal,journal.tractorReport,journal.id),output,
+      ()=>current(journal.id)?.mutation === journal.mutation);
+  } catch (error) {
+    errorBox.textContent = error.message;
+  } finally {
+    loading.hidden = true;
+  }
 }
 
 function clearReportOutput() {
@@ -119,34 +149,38 @@ async function saveReport(form, fields) {
     }
     saved = true;
     const mutation = current(journal.id).mutation;
-    const items = R.layout(journal,updated);
-    fontRequest ||= fetch('./vendor/NotoSansJP-Regular.ttf').then(response=>{
-      if (!response.ok) throw Error('日本語フォントを読み込めませんでした。');
-      return response.arrayBuffer();
-    }).catch(error=>{ fontRequest = null; throw error; });
-    const rendered = [];
-    const bytes = await R.pdf(items, window.PDFLib, window.fontkit, await fontRequest, rendered);
-    if (!form.isConnected || current(journal.id)?.mutation !== mutation) return;
-    if (form.dataset.changed === 'true') return;
-    const site = journal.site.replace(/[\\/:*?"<>|\x00-\x1F]/g,'_').slice(0,80);
-    const name = `トラクター運転日報_${journal.day}_${site}.pdf`;
-    const file = new File([bytes],name,{type:'application/pdf'});
-    const url = URL.createObjectURL(file);
-    reportOutput = {file,url};
-    const link = output.querySelector('#report-download');
-    link.href = url;
-    link.download = name;
-    link.target = '_blank';
-    link.rel = 'noopener';
-    output.querySelector('[data-action=report-share]').hidden = !navigator.canShare?.({files:[file]});
-    output.querySelector('#report-sheet').innerHTML = renderReportSheet(rendered);
-    output.hidden = false;
-    output.scrollIntoView({block:'start'});
+    await generateReportPreview(journal,updated,output,
+      ()=>current(journal.id)?.mutation === mutation && form.dataset.changed !== 'true');
   } catch (error) {
     errorBox.textContent = (saved?'追加入力は保存済みです。':'') + error.message;
   } finally {
     button.disabled = false;
   }
+}
+
+async function generateReportPreview(journal,report,output,isCurrent) {
+  const items = R.layout(journal,report);
+  fontRequest ||= fetch('./vendor/NotoSansJP-Regular.ttf').then(response=>{
+    if (!response.ok) throw Error('日本語フォントを読み込めませんでした。');
+    return response.arrayBuffer();
+  }).catch(error=>{ fontRequest = null; throw error; });
+  const rendered = [];
+  const bytes = await R.pdf(items, window.PDFLib, window.fontkit, await fontRequest, rendered);
+  if (!output.isConnected || !isCurrent()) return;
+  const site = journal.site.replace(/[\\/:*?"<>|\x00-\x1F]/g,'_').slice(0,80);
+  const name = `トラクター運転日報_${journal.day}_${site}.pdf`;
+  const file = new File([bytes],name,{type:'application/pdf'});
+  const url = URL.createObjectURL(file);
+  reportOutput = {file,url};
+  const link = output.querySelector('#report-download');
+  link.href = url;
+  link.download = name;
+  link.target = '_blank';
+  link.rel = 'noopener';
+  output.querySelector('[data-action=report-share]').hidden = !navigator.canShare?.({files:[file]});
+  output.querySelector('#report-sheet').innerHTML = renderReportSheet(rendered);
+  output.hidden = false;
+  output.scrollIntoView({block:'start'});
 }
 
 main.addEventListener('input', event=>{

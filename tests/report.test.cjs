@@ -113,14 +113,14 @@ test('選択した作業の氏名・区分と協議会の式を未入力の帳�
   draft.values.notes = '点検済み\n給油あり\n確認済み\n整備済み\n異常なし\n記録済み';
   const items = R.layout(journal,draft);
   const text = items.map(item=>item.value);
-  for (const value of ['菊地 大輔','清和 農場','牧草収穫','鶴居協議会','2,000円 × 3.7時間 ＝ 7,400円','記録済み']) {
+  for (const value of ['菊地 大輔','清和 農場','牧草収穫','鶴居協議会','2,000円 × 3.7h ＝ 7,400円','記録済み']) {
     assert.ok(text.includes(value),value);
   }
   assert.equal(R.reportData(journal,draft).total,H.totals({...journal,parts:[journal.parts[0]]}).total);
   const unchecked = R.layout({...journal,tsurui:false},draft).map(item=>item.value);
   assert.ok(!unchecked.includes('鶴居協議会') && unchecked.includes('記録済み'));
   const updated = {...journal,parts:[{...journal.parts[0],last:'4746.7'},journal.parts[1]]};
-  assert.equal(R.reportData(updated,draft).tsurui,'2,000円 × 3.8時間 ＝ 7,600円');
+  assert.equal(R.reportData(updated,draft).tsurui,'2,000円 × 3.8h ＝ 7,600円');
   const font = fs.readFileSync(path.join(__dirname,'../vendor/NotoSansJP-Regular.ttf'));
   const rendered = [];
   const bytes = await R.pdf(items,PDFLib,fontkit,font,rendered);
@@ -128,9 +128,11 @@ test('選択した作業の氏名・区分と協議会の式を未入力の帳�
   assert.ok(rendered.filter(item=>item.y>=257 && item.x<134).every(item=>item.y<=280));
 });
 
-test('旧日誌の氏名と作業区分は空欄で、v1.3の日報に保存済みの名前は保持する',()=>{
+test('旧日誌の受益者は作業先を使い、運転者と作業区分は空欄で、v1.3の日報に保存済みの名前は保持する',()=>{
   const empty = R.layout(base,R.create(base,null,base.id)).map(item=>item.value);
-  assert.ok(!empty.includes(base.site));
+  assert.ok(empty.includes(base.site));
+  assert.ok(empty.includes('作業機械　' + base.machine));
+  assert.ok(empty.includes('作業先　' + base.site));
   assert.ok(!empty.includes(base.machine));
   const updated = {...base,parts:base.parts.map(part=>({...part,beneficiary:'新しい受益者'}))};
   const saved = R.layout(updated,report()).map(item=>item.value);
@@ -157,4 +159,15 @@ test('追加の明細情報を同期でき、旧アプリの編集と旧同期�
   assert.ok(!H.retainPartDetails(response,journal.parts));
   assert.equal(response[0].beneficiary,'');
   assert.throws(()=>apply(records,[{...journal,parts:[{...part,driver:'長'.repeat(25)}]}]),/INVALID/);
+});
+
+test('協議会明細は保存単価を優先し、機械使用料と合計を二重に増やさない',()=>{
+  const journal = {...base,tsurui:true,rates:{...base.rates,extra:1800}};
+  const before = H.totals(journal);
+  const charge = H.councilCharge(journal,37);
+  assert.deepEqual(charge,{amount:6660,formula:'1,800円 × 3.7h ＝ 6,660円'});
+  assert.equal(R.reportData(journal,report()).totals.total,before.total);
+  assert.equal(H.councilCharge({...journal,tsurui:false},37),null);
+  assert.equal(H.councilCharge({...journal,rates:{...journal.rates,extra:0}},37).amount,0);
+  assert.equal(H.councilCharge({...journal,rates:{...journal.rates,extra:undefined}},37).amount,7400);
 });
