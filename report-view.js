@@ -20,14 +20,16 @@ function reportView() {
     const control = input(key,label,v[key],max,'',automatic);
     return isName ? `<div data-report-name>${control}</div>` : control;
   }).join('');
+  const selectedParts = journal.parts.filter(part=>report.partIds.includes(part.id));
   const parts = journal.parts.map((part,i)=>{
-    const checked = report.partIds.includes(part.id);
+    const selectedIndex = selectedParts.indexOf(part);
+    const checked = selectedIndex !== -1;
     const row = report.rows[part.id] || {};
     return `<fieldset class="report-part">
       <legend><label class="check"><input type="checkbox" name="part" value="${esc(part.id)}" ${checked?'checked':''}>
       ${mark(i)} ${esc(part.start)}〜${esc(part.end)}</label></legend>
       <details><summary>作業の追加入力</summary><div class="report-fields">${R.rowFields
-        .map(([key,label,max,format])=>input(key+'-'+part.id,label,row[key],max,format,key==='work'?part.work:'')).join('')}</div></details></fieldset>`;
+        .map(([key,label,max,format])=>input(key+'-'+part.id,label,row[key],max,format,key==='work'?R.workLabel(journal,part,selectedIndex):'')).join('')}</div></details></fieldset>`;
   }).join('');
   const missing = report.partIds.some(id=>!journal.parts.some(part=>part.id===id));
   return `<div class="between"><h1>トラクター運転日報</h1>${btn('open','日誌に戻る',idAttr(journal.id),'compact')}</div>
@@ -188,6 +190,10 @@ main.addEventListener('input', event=>{
   if (event.target.name === 'part') {
     const journal = current(form.dataset.id);
     const partIds = new FormData(form).getAll('part');
+    const selectedParts = journal.parts.filter(part=>partIds.includes(part.id));
+    for (const part of journal.parts) {
+      form.elements.namedItem('work-'+part.id).placeholder = R.workLabel(journal,part,selectedParts.indexOf(part));
+    }
     for (const group of form.querySelectorAll('[data-report-name]')) {
       const input = group.querySelector('input');
       input.placeholder = R.commonName(journal,partIds,input.name);
