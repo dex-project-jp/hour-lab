@@ -1,0 +1,102 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+const H = require('../core.js');
+const R = require('../report.js');
+const PDFLib = require('../vendor/pdf-lib.min.js');
+const fontkit = require('../vendor/fontkit.umd.min.js');
+const base = {
+  id:'journal', machineId:'mania', machine:'マニア', site:'清水農場', day:'2026-10-20',
+  parts:[
+    {id:'a', start:'10:00',end:'12:30',first:'4742.9',last:'4745.6'},
+    {id:'b', start:'13:30',end:'15:00',first:'4745.6',last:'4747.2'}
+  ], rates:{machine:10001,operator:1201,extra:2000},
+  created:1, version:0, mutation:'first', deleted:false, tsurui:false
+};
+const report = () => {
+  const draft = R.create(base,null,base.id);
+  draft.values = {weather:'晴れ', number:'123', driver:'菊地 大輔', beneficiary:base.site,
+    association:'鶴居村', move:'10', extra:'800', notes:'点検済み\n給油あり'};
+  draft.rows = {
+    a:{work:'マニア', bales:'2', exempt:'0.1', taxed:'', implement:'作業機１'},
+    b:{work:'', bales:'0', exempt:'0.2', taxed:'3', implement:''}
+  };
+  return draft;
+};
+test('既存の計算で時間とメーター差分を集計し、料金を個別に丸める',()=>{
+  const out = R.reportData(base,report());
+  assert.deepEqual(out.rows.map(({mins,tenths})=>[mins,tenths]),[[150,27],[90,16]]);
+  assert.deepEqual([out.totals.mins,out.totals.tenths,out.totals.operatorFee,
+    out.totals.machineFee,out.total],[240,43,4804,43004,48608]);
+  const subset = {...report(),partIds:['a'],includeExtra:false};
+  assert.equal(R.reportData(base,subset).total,30006);
+  assert.equal(R.reportData({...base,tsurui:true},report()).totals.machineFee,51604);
+});
+test('未設定料金は空欄、設定済み0円は有効',()=>{
+  const journal = {...base,rates:{...base.rates,machine:null,operator:0}};
+  const {totals,total} = R.reportData(journal,report());
+  assert.equal(totals.machineFee,null);
+  assert.equal(totals.operatorFee,0);
+  assert.equal(total,null);
+  assert.ok(R.layout(journal,report()).some(item=>item.value==='¥0'));
+});
+test('旧日誌から初期化し、同じ日報IDで最新の明細を再出力する',()=>{
+  const stored = JSON.parse(JSON.stringify({journals:[base]}));
+  assert.equal(H.findJournal(stored.journals,base).id,base.id);
+  const first = report();
+  const journal = {...base,parts:[{...base.parts[0],end:'12:45'},base.parts[1]]};
+  const recreated = R.create(journal,JSON.parse(JSON.stringify(first)),'other');
+  assert.equal(recreated.id,first.id);
+  assert.deepEqual(recreated.journalIds,[base.id]);
+  assert.equal(R.reportData(journal,recreated).totals.mins,255);
+  assert.equal(R.reportData(base,first).totals.mins,240);
+  assert.throws(()=>R.reportData({...journal,parts:[base.parts[0]]},recreated),/削除/);
+  assert.throws(()=>R.reportData({...journal,id:'other'},recreated),/対象の日誌/);
+});
+test('4件以上と空の選択は出力を止める',()=>{
+  const journal = {...base,parts:[...base.parts,{...base.parts[1],id:'c'},{...base.parts[1],id:'d'}]};
+  const draft = R.create(journal,null,journal.id);
+  assert.throws(()=>R.reportData(journal,draft),/1〜3件/);
+  assert.throws(()=>R.reportData(journal,{...draft,partIds:[]}),/1〜3件/);
+});
+test('同期は旧データを読み込み、旧クライアントの編集・再送・競合で日報を保持する',()=>{
+  const code = fs.readFileSync(path.join(__dirname,'../Code.gs'),'utf8');
+  const {apply} = vm.runInNewContext(code+'\n({apply:apply_})');
+  const records = [];
+  assert.equal(apply(records,[base]).ack[0].version,1);
+  assert.equal(records[0].tractorReport,undefined);
+  const record = {...base,version:1,mutation:'report',tractorReport:report()};
+  assert.equal(apply(records,[record]).ack[0].version,2);
+  assert.equal(apply(records,[record]).ack[0].version,2);
+  assert.equal(apply(records,[{...base,version:1,mutation:'outdated'}]).conflicts.length,1);
+  assert.equal(apply(records,[{...base,version:2,mutation:'oldClient',site:'別の作業先'}]).ack[0].version,3);
+  assert.equal(records[0].tractorReport.values.beneficiary,'清水農場');
+  const invalid = report();
+  invalid.values.extra = '-25';
+  assert.throws(()=>apply(records,[{...record,version:3,tractorReport:invalid}]),/INVALID/);
+});
+test('PDFにA4の1ページ、日本語フォント、原本の項目を収める',async()=>{
+  const items = R.layout(base,report());
+  const text = items.map(item=>item.value);
+  for (const label of ['トラクター運転日報','令和8年10月20日','4747.2','特記作業及修理等','清水農場','0.3','¥48,608']) {
+    assert.ok(text.includes(label),label);
+  }
+  const font = fs.readFileSync(path.join(__dirname,'../vendor/NotoSansJP-Regular.ttf'));
+  const rendered = [];
+  const bytes = await R.pdf(items,PDFLib,fontkit,font,rendered);
+  const doc = await PDFLib.PDFDocument.load(bytes);
+  assert.equal(doc.getPageCount(),1);
+  const {width,height} = doc.getPage(0).getSize();
+  assert.ok(Math.abs(width-210*72/25.4)<.01);
+  assert.ok(Math.abs(height-297*72/25.4)<.01);
+  const resources = doc.getPage(0).node.Resources();
+  const fonts = resources.lookup(PDFLib.PDFName.of('Font'),PDFLib.PDFDict);
+  const fontDict = fonts.lookup(fonts.keys()[0],PDFLib.PDFDict);
+  assert.ok(fontDict.has(PDFLib.PDFName.of('ToUnicode')));
+  assert.equal(rendered.length,items.length);
+  assert.ok(rendered.every(item=>item.value===undefined || item.y<=282 && item.x>=7 && item.x<=200));
+  await assert.rejects(R.pdf(R.layout(base,{...report(),values:{...report().values,weather:'☀️'}}),
+    PDFLib,fontkit,font),/表示できない文字/);
+});

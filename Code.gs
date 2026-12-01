@@ -60,7 +60,7 @@ function doPost(event) {
       SpreadsheetApp.flush();
       props.setProperty('HOUR_LAB_PROJECTED','1');
     }
-    return json_({ok:true,ack:result.ack,conflicts:result.conflicts,records});
+    return json_({ok:true,tractorReports:true,ack:result.ack,conflicts:result.conflicts,records});
   } catch (error) {
     return json_({ok:false,error:error.message === 'INVALID' ? '記録の形式を確認してください。' :
       '同期処理に失敗しました。再度お試しください。'});
@@ -108,8 +108,35 @@ function clean_(j) {
   const result = {id:j.id,day:j.day,machineId:j.machineId,machine:j.machine,site:j.site,
     tsurui:j.tsurui,rates:{machine:j.rates.machine,operator:j.rates.operator,extra:j.rates.extra},
     parts,created:j.created,version:j.version,deleted:j.deleted,mutation:j.mutation,dirty:false};
+  if (!j.deleted && j.tractorReport !== undefined) result.tractorReport = cleanReport_(j.tractorReport,j.id);
   if (JSON.stringify(result).length > 45000) throw Error('INVALID');
   return result;
+}
+function cleanReport_(report, journalId) {
+  if (!report || report.id !== journalId || !Array.isArray(report.journalIds) ||
+      report.journalIds.length !== 1 || report.journalIds[0] !== journalId ||
+      !Array.isArray(report.partIds) || report.partIds.length < 1 || report.partIds.length > 3 ||
+      !report.partIds.every(id_) || new Set(report.partIds).size !== report.partIds.length ||
+      typeof report.includeExtra !== 'boolean' || !report.values || !report.rows) throw Error('INVALID');
+  const fields = (input, limits) => Object.fromEntries(Object.entries(limits).map(([key,max])=>{
+    const value = input[key];
+    if (typeof value !== 'string' || value.length > max) throw Error('INVALID');
+    return [key,value];
+  }));
+  const numeric = (value, pattern, max) =>
+    value === '' || (pattern.test(value) && Number(value) <= max);
+  const integer = /^\d+$/;
+  const decimal = /^\d+(\.\d)?$/;
+  const values = fields(report.values,{weather:12,number:18,driver:24,beneficiary:36,association:30,move:4,extra:8,notes:240});
+  if (!numeric(values.move,integer,1440) || !numeric(values.extra,integer,99999999)) throw Error('INVALID');
+  const rows = Object.fromEntries(report.partIds.map(id=>{
+    if (!Object.prototype.hasOwnProperty.call(report.rows,id)) throw Error('INVALID');
+    const row = fields(report.rows[id],{work:20,bales:6,exempt:7,taxed:7,implement:12});
+    if (!numeric(row.bales,integer,999999) || !numeric(row.exempt,decimal,9999999) ||
+        !numeric(row.taxed,decimal,9999999)) throw Error('INVALID');
+    return [id,row];
+  }));
+  return {id:report.id,journalIds:[journalId],partIds:report.partIds,includeExtra:report.includeExtra,values,rows};
 }
 function apply_(records, changes) {
   // Validate the whole batch before mutating the canonical records.
@@ -130,6 +157,9 @@ function apply_(records, changes) {
       conflicts.push({id:j.id,remote:occupied && occupied.id !== j.id ? occupied : old ?? null});
       continue;
     }
+    // Older clients omit the optional report. Preserve it when accepting their journal edits.
+    if (!j.deleted && !j.tractorReport && old?.tractorReport) j.tractorReport = old.tractorReport;
+    if (JSON.stringify(j).length > 45000) throw Error('INVALID');
     if (old && !old.deleted) active.delete(key_(old));
     j.version += 1;
     if (index === undefined) {
