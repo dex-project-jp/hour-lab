@@ -66,15 +66,14 @@ function reserveDraft() {
   }
 }
 const defaultDriver = '菊地 大輔';
-const knownSites = () => [...new Set([...data.sites, ...live().map(j => j.site), ...(data.beneficiaryLinks || []).map(link=>link.site)])];
+function knownSites() {
+  const hidden = new Set(data.hiddenSiteKeys || []);
+  const sources = [...data.sites, ...live().map(j=>j.site), ...(data.beneficiaryLinks || []).map(link=>link.site)];
+  return [...new Set(sources)].filter(site=>!hidden.has(H.siteKey(site)));
+}
 const siteLinks = site => (data.beneficiaryLinks || []).filter(link => H.siteKey(link.site) === H.siteKey(site));
-const defaultBeneficiary = site => (data.lastBeneficiaries || []).find(item=>item.key===H.siteKey(site))?.name ??
-  siteLinks(site)[0]?.name ?? site.trim();
 const driverNames = () => [...new Set([defaultDriver, ...(data.driverNames || []),
   ...live().flatMap(j=>[j.tractorReport?.values?.driver,...j.parts.map(p=>p.driver)]).filter(Boolean)])];
-const beneficiaryNames = site => [...new Set([...siteLinks(site).map(link=>link.name), ...(data.beneficiaryNames || []),
-  ...(data.beneficiaryLinks || []).map(link=>link.name),
-  ...live().flatMap(j=>[j.tractorReport?.values?.beneficiary,...j.parts.map(p=>p.beneficiary)]).filter(Boolean)])];
 
 function picker(name,label,options) {
   return `<label class="picker"><span class="visually-hidden">${label}の候補</span><select data-pick="${name}">
@@ -91,7 +90,7 @@ function freshDraft(source, originalDay = false) {
   const target = source && H.findJournal(data.journals, identity);
   const previous = (target || source)?.parts.at(-1);
   return {...identity, originalDay, tsurui:(target || source)?.tsurui ?? false,
-    driver:data.lastDriver ?? defaultDriver, beneficiary:defaultBeneficiary(identity.site), work:previous?.work ?? '',
+    driver:data.lastDriver ?? defaultDriver, beneficiary:identity.site, work:previous?.work ?? '',
     start:now.time, automaticStart:!originalDay, first:previous?.last ?? '',
     end:'', last:'', finished:false, editId:'', partId:''};
 }
@@ -133,7 +132,7 @@ function workView() {
   return `<h1>${heading}</h1>
   ${d.running ? `<section class="card">
     <h2>${dayLabel(d.day)}</h2><p class="break">${esc(d.machineName || machineName || d.machineId)} · ${esc(d.site)}</p>
-    <p class="break">運転者 ${esc(d.driver || '—')}　受益者 ${esc(d.beneficiary || '—')}</p>
+    <p class="break">運転者 ${esc(d.driver || '—')}</p>
     ${d.work ? `<p class="break">作業区分 ${esc(d.work)}</p>` : ''}
     ${d.tsurui ? '<p>鶴居協議会加算あり</p>' : ''}
   </section>` : `<section class="card">
@@ -144,8 +143,6 @@ function workView() {
     <option value="">選択してください</option>${machines.map(m=>`<option value="${esc(m.id)}" ${m.id===d.machineId?'selected':''}>${esc(m.name)}</option>`).join('')}</select></label>
   </div>
   ${choiceField('driver','運転者名',d.driver ?? (d.partId?'':data.lastDriver ?? defaultDriver),24,driverNames())}
-  ${choiceField('beneficiary','受益者名',d.beneficiary,36,beneficiaryNames(d.site))}
-  <label class="check"><input type="checkbox" data-target="draft" name="rememberBeneficiary" ${d.rememberBeneficiary?'checked':''}>この受益者を作業先の候補に登録する</label>
   <label class="check"><input type="checkbox" data-target="draft" name="tsurui" ${(match?.tsurui ?? d.tsurui)?'checked':''} ${match?'disabled':''}>鶴居協議会加算</label>
   <details ${d.work?'open':''}><summary>作業区分（任意）</summary>
   ${field('draft','work','作業区分',d.work,'maxlength="20"')}</details>
@@ -186,14 +183,13 @@ function refreshDraftHints() {
   const duration = H.minutes(d.end) - H.minutes(d.start);
   const meter = H.meter(d.last) - H.meter(d.first);
   preview.textContent = [
-    duration > 0 ? '作業 ' + h(duration,60) + 'h' : '',
-    meter >= 0 ? '稼働 ' + h(meter,10) + 'h' : ''
+    duration > 0 ? '作業時間 ' + h(duration,60) + 'h' : '',
+    meter >= 0 ? 'アワーメーター使用量 ' + h(meter,10) + 'h' : ''
   ].filter(Boolean).join('　');
 }
 function journalButton(j) {
-  const t = H.totals(j);
   return btn(screen === 'recent' ? 'resume-today' : 'open',
-    `<small>${dayLabel(j.day)}</small><strong>${esc(j.machine)} · ${esc(j.site)}</strong><span class="number">${h(t.mins,60)}h</span>`,
+    `<small>${dayLabel(j.day)}</small><strong>${esc(j.machine)}</strong><span class="journal-site">${esc(j.site)}</span>`,
     idAttr(j.id), 'journal');
 }
 function syncControl() {
@@ -238,10 +234,10 @@ function detailView() {
     ${feeLine('オペレーター料',journal.rates.operator,t.mins,60,t.operatorFee)}
     <div class="between total"><strong>合計金額</strong><span class="number">${yen(t.total)}</span></div></section>
     ${council ? `<section class="card"><h2>鶴居協議会</h2><p>${council.formula}</p>
-    <div class="between total"><strong>協議会合計</strong><span class="number">${yen(council.amount)}</span></div></section>` : ''}
-    <section class="card"><h2>トラクター運転日報</h2><div class="row">
-    ${btn('report-direct','入力済みの内容でPDF作成',idAttr(journal.id),'primary')}
-    ${btn('report-open','運転日報を編集',idAttr(journal.id))}</div></section>
+    <div class="between total"><strong>鶴居協議会 合計</strong><span class="number">${yen(council.amount)}</span></div></section>` : ''}
+    <section class="card"><h2>トラクター運転日報</h2><div class="grid pdf-entry-actions">
+    ${btn('report-direct','PDFを作成',idAttr(journal.id),'primary')}
+    ${btn('report-open','PDFを編集',idAttr(journal.id))}</div></section>
     ${btn('resume','この日誌に作業を追加',idAttr(journal.id),'primary wide')}
     <details class="card spaced"><summary>日誌・作業を編集</summary>
     <form data-form="journal" data-id="${esc(journal.id)}">
@@ -283,6 +279,13 @@ function beneficiarySettings() {
   return `<details class="card"><summary>作業先と受益者の紐づけ</summary>
     ${(data.beneficiaryLinks || []).map(form).join('')}${form()}</details>`;
 }
+function siteSettings() {
+  const sites = knownSites();
+  return `<details class="card" id="site-settings"><summary>作業先候補を管理</summary>
+    ${sites.map(site=>`<div class="between site-option"><span class="break">${esc(site)}</span>
+      ${btn('hide-site','<span aria-hidden="true">🗑︎</span>',`${idAttr(site)} aria-label="${esc(site)}を候補から削除"`,'danger site-remove')}</div>`).join('')
+    || '<p class="muted">登録済みの作業先候補はありません。</p>'}</details>`;
+}
 function settingsView() {
   const rates = 'type="number" min="0" max="1000000" step="1"';
   const machineForm = (m = {}) => `<form class="card" data-form="machine" data-id="${esc(m.id)}">
@@ -295,6 +298,7 @@ function settingsView() {
   ${field('editor','operator','オペレーター料金（円/h）',data.operator,rates)}
   ${field('editor','extra','鶴居協議会加算（円/h）',data.extra,rates + ' required')}
   <button>単価を保存</button></form>
+  ${siteSettings()}
   ${beneficiarySettings()}
   ${data.machines.map(machineForm).join('')}${machineForm()}
   <form class="card" data-form="connection"><h2>Googleスプレッドシート</h2>
@@ -338,7 +342,6 @@ function validateOrder(parts) {
 }
 function saveDraft(d = data.draft) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.day) || !d.site.trim() || !d.machineId) throw Error('作業日・機械・作業先を入力してください。');
-  if (d.rememberBeneficiary && !d.beneficiary?.trim()) throw Error('候補に登録する受益者名を入力してください。');
   const part = {id:d.partId || uid(), start:d.start, end:d.end, first:d.first.trim(), last:d.last.trim()};
   for (const [key,max] of Object.entries(H.partDetailLimits)) {
     if (d[key] === undefined) continue;
@@ -491,6 +494,13 @@ document.addEventListener('click', async event => {
   try {
     if (action === 'recent' && data.draft?.running) reserveDraft();
     if (['work','list','settings','recent'].includes(action)) navigate(action);
+    if (action === 'hide-site' && knownSites().includes(id) &&
+        confirm(`「${id}」を作業先候補から削除しますか？ 保存済みの日誌は残ります。`)) {
+      change(next=>{ next.hiddenSiteKeys = [...(next.hiddenSiteKeys || []),H.siteKey(id)]; });
+      render();
+      main.querySelector('#site-settings').open = true;
+      notice('作業先候補から削除しました。');
+    }
     if (action === 'report-direct' && current(id)) await openDirectReport(current(id));
     if (action === 'report-open' && current(id)) { detailId = id; navigate('report'); }
     if (action === 'report-share' || action === 'report-print') await reportAction(action);
@@ -512,7 +522,6 @@ document.addEventListener('click', async event => {
       const start = d.automaticStart && d.day === now.day ? now.time : d.start;
       if (!d.day || !d.machineId || !d.site.trim() || !Number.isFinite(H.meter(d.first.trim())) ||
           !Number.isFinite(H.minutes(start))) throw Error('作業日・機械・作業先・開始時刻・開始アワーを確認してください。');
-      if (d.rememberBeneficiary && !d.beneficiary?.trim()) throw Error('候補に登録する受益者名を入力してください。');
       const existing = H.findJournal(data.journals,d);
       if (existing && H.minutes(start) < H.minutes(existing.parts.at(-1).end)) {
         throw Error('前の作業の終了以降の開始時刻を入力してください。');
@@ -520,7 +529,7 @@ document.addEventListener('click', async event => {
       const machine = data.machines.find(m=>m.id===d.machineId);
       change(next => {
         next.draft = {...d, running:true, start, site:d.site.trim(), tsurui:existing?.tsurui ?? d.tsurui,
-          driver:d.driver ?? data.lastDriver ?? defaultDriver, beneficiary:d.beneficiary ?? defaultBeneficiary(d.site),
+          driver:d.driver ?? data.lastDriver ?? defaultDriver, beneficiary:d.beneficiary ?? d.site.trim(),
           machineName:machine?.name ?? existing?.machine ?? live().find(j=>j.machineId===d.machineId)?.machine};
       });
       render();
@@ -569,29 +578,19 @@ function updateDraft(name,value) {
   change(next=>{
     next.draft ||= freshDraft();
     const draft = next.draft;
-    if (name === 'site' && H.siteKey(draft.site) !== H.siteKey(value)) {
-      draft.beneficiary = defaultBeneficiary(value);
+    if (name === 'site' && draft.site !== value) {
+      draft.beneficiary = value.trim();
       draft.rememberBeneficiary = false;
     }
     if (name === 'start') draft.automaticStart = false;
     draft[name] = value;
   });
 }
-function refreshBeneficiaryField() {
-  const input = main.querySelector('[name=beneficiary]');
-  input.value = data.draft.beneficiary ?? '';
-  main.querySelector('[name=rememberBeneficiary]').checked = Boolean(data.draft.rememberBeneficiary);
-  const container = input.closest('.choice-field');
-  container.querySelector('.picker')?.remove();
-  const names = beneficiaryNames(data.draft.site);
-  if (names.length) container.insertAdjacentHTML('beforeend',picker('beneficiary','受益者名',names));
-}
 main.addEventListener('input', event => {
   const input = event.target;
   if (input.dataset.target !== 'draft') return;
   try {
     updateDraft(input.name,input.type === 'checkbox' ? input.checked : input.value);
-    if (input.name === 'site') refreshBeneficiaryField();
     if (input.name === 'start' || input.name === 'end') refreshTimeChoices(input.name);
     refreshDraftHints();
   } catch (error) { notice(error.message); }

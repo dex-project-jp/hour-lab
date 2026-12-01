@@ -41,7 +41,7 @@
     const rows = parts.map((part, i) => ({
       ...part, ...totals.parts[i], input: report.rows[part.id] || {}
     }));
-    const tsurui = H.councilCharge(journal,totals.tenths)?.formula ?? '';
+    const tsurui = H.councilCharge(journal,totals.tenths,'時間')?.formula ?? '';
     return {rows, totals, extra, total, tsurui};
   }
 

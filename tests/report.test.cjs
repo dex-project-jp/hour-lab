@@ -113,14 +113,14 @@ test('選択した作業の氏名・区分と協議会の式を未入力の帳�
   draft.values.notes = '点検済み\n給油あり\n確認済み\n整備済み\n異常なし\n記録済み';
   const items = R.layout(journal,draft);
   const text = items.map(item=>item.value);
-  for (const value of ['菊地 大輔','清和 農場','牧草収穫','鶴居協議会','2,000円 × 3.7h ＝ 7,400円','記録済み']) {
+  for (const value of ['菊地 大輔','清和 農場','牧草収穫','鶴居協議会','2,000円 × 3.7時間 ＝ 7,400円','記録済み']) {
     assert.ok(text.includes(value),value);
   }
   assert.equal(R.reportData(journal,draft).total,H.totals({...journal,parts:[journal.parts[0]]}).total);
   const unchecked = R.layout({...journal,tsurui:false},draft).map(item=>item.value);
   assert.ok(!unchecked.includes('鶴居協議会') && unchecked.includes('記録済み'));
   const updated = {...journal,parts:[{...journal.parts[0],last:'4746.7'},journal.parts[1]]};
-  assert.equal(R.reportData(updated,draft).tsurui,'2,000円 × 3.8h ＝ 7,600円');
+  assert.equal(R.reportData(updated,draft).tsurui,'2,000円 × 3.8時間 ＝ 7,600円');
   const font = fs.readFileSync(path.join(__dirname,'../vendor/NotoSansJP-Regular.ttf'));
   const rendered = [];
   const bytes = await R.pdf(items,PDFLib,fontkit,font,rendered);
@@ -169,5 +169,12 @@ test('協議会明細は保存単価を優先し、機械使用料と合計を�
   assert.equal(R.reportData(journal,report()).totals.total,before.total);
   assert.equal(H.councilCharge({...journal,tsurui:false},37),null);
   assert.equal(H.councilCharge({...journal,rates:{...journal.rates,extra:0}},37).amount,0);
-  assert.equal(H.councilCharge({...journal,rates:{...journal.rates,extra:undefined}},37).amount,7400);
+  for (const extra of [undefined,null]) {
+    const unset = {...journal,rates:{...journal.rates,extra}};
+    assert.equal(H.councilCharge(unset,37).amount,null);
+    assert.equal(H.totals(unset).total,null);
+    const pdf = R.reportData(unset,report());
+    assert.equal(pdf.tsurui,'加算単価が未設定です。');
+    assert.equal(pdf.total,null);
+  }
 });
