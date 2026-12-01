@@ -131,8 +131,8 @@ test('選択した作業の氏名・区分と協議会の式を未入力の帳�
 test('旧日誌の受益者は作業先を使い、運転者と作業区分は空欄で、v1.3の日報に保存済みの名前は保持する',()=>{
   const empty = R.layout(base,R.create(base,null,base.id)).map(item=>item.value);
   assert.ok(empty.includes(base.site));
-  assert.ok(empty.includes('作業機械　' + base.machine));
-  assert.ok(empty.includes('作業先　' + base.site));
+  assert.ok(!empty.includes('作業機械　' + base.machine));
+  assert.ok(!empty.includes('作業先　' + base.site));
   assert.ok(!empty.includes(base.machine));
   const updated = {...base,parts:base.parts.map(part=>({...part,beneficiary:'新しい受益者'}))};
   const saved = R.layout(updated,report()).map(item=>item.value);
@@ -165,7 +165,7 @@ test('協議会明細は保存単価を優先し、機械使用料と合計を�
   const journal = {...base,tsurui:true,rates:{...base.rates,extra:1800}};
   const before = H.totals(journal);
   const charge = H.councilCharge(journal,37);
-  assert.deepEqual(charge,{amount:6660,formula:'1,800円 × 3.7h ＝ 6,660円'});
+  assert.deepEqual(charge,{amount:6660,formula:'1,800円 × 3.7時間 ＝ 6,660円'});
   assert.equal(R.reportData(journal,report()).totals.total,before.total);
   assert.equal(H.councilCharge({...journal,tsurui:false},37),null);
   assert.equal(H.councilCharge({...journal,rates:{...journal.rates,extra:0}},37).amount,0);

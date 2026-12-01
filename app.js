@@ -300,6 +300,8 @@ function settingsView() {
   <button>単価を保存</button></form>
   ${siteSettings()}
   ${beneficiarySettings()}
+  <section class="card"><h2>既存日誌の運転者名</h2>
+  ${btn('fill-drivers','空欄に「菊地 大輔」を設定',busy?'disabled':'')}</section>
   ${data.machines.map(machineForm).join('')}${machineForm()}
   <form class="card" data-form="connection"><h2>Googleスプレッドシート</h2>
   ${field('editor','url','Apps Script ウェブアプリURL',data.url,'type="url" autocomplete="off" spellcheck="false"')}
@@ -331,6 +333,30 @@ function editPart(id) {
 function touch(journal) {
   journal.dirty = true;
   journal.mutation = uid();
+}
+function fillExistingDrivers() {
+  if (busy || !live().some(journal=>journal.parts.some(part=>!H.hasDriver(part.driver)))) {
+    notice(busy?'同期完了後に実行してください。':'運転者名の空欄はありません。');
+    return;
+  }
+  if (!confirm('保存済み日誌の空欄に「菊地 大輔」を設定しますか？ 登録済みの運転者名は保持します。')) return;
+  let count = 0;
+  change(next=>{
+    for (const journal of next.journals) {
+      const filled = H.fillMissingDrivers(journal,defaultDriver);
+      if (!filled) continue;
+      touch(journal);
+      count += filled;
+    }
+    const draft = next.draft;
+    if (draft?.partId && !H.hasDriver(draft.driver)) {
+      const journal = next.journals.find(item=>item.id===draft.editId && !item.deleted);
+      const driver = journal?.parts.find(part=>part.id===draft.partId)?.driver;
+      if (H.hasDriver(driver)) draft.driver = driver;
+    }
+  });
+  render();
+  notice(`運転者名を${count}件の作業明細に補完しました。`);
 }
 function validateOrder(parts) {
   parts.forEach((part, index) => {
@@ -552,6 +578,7 @@ document.addEventListener('click', async event => {
       change(next=>{ next.draft = null; });
       navigate('work');
     }
+    if (action === 'fill-drivers') fillExistingDrivers();
     if (action === 'edit-part') editPart(id);
     if (action === 'remove-part') removeJournal(detailId,id);
     if (action === 'remove-journal') removeJournal(id);
@@ -567,7 +594,10 @@ document.addEventListener('click', async event => {
         const item = next.journals.find(j=>j.id===id);
         const remote = item.conflict.remote;
         next.journals = next.journals.filter(j=>j.id!==id && j.id!==remote?.id);
-        if (remote) next.journals.push(remote);
+        if (remote) {
+          if (!remote.deleted && remote.id === item.id && H.retainPartDetails(remote.parts,item.parts,['driver'])) touch(remote);
+          next.journals.push(remote);
+        }
       });
       render();
     }
