@@ -39,29 +39,44 @@
     return { parts, mins, tenths, machineRate, machineFee, operatorFee,
       total: machineFee === null || operatorFee === null ? null : machineFee + operatorFee };
   }
-  function councilCharge(journal,tenths,unit = 'h') {
+  function councilCharge(journal,tenths) {
     if (!journal.tsurui) return null;
     const rate = journal.rates.extra;
     if (!Number.isFinite(rate)) return {amount:null,formula:'加算単価が未設定です。'};
     const amount = Math.round(rate * tenths / 10);
     const yen = value => value.toLocaleString('ja-JP') + '円';
-    return {amount, formula:`${yen(rate)} × ${(tenths/10).toFixed(1)}${unit} ＝ ${yen(amount)}`};
+    return {amount, formula:`${yen(rate)} × ${(tenths/10).toFixed(1)}時間 ＝ ${yen(amount)}`};
+  }
+  const hasDriver = value => typeof value === 'string' && value.trim().length > 0;
+  function fillMissingDrivers(journal,defaultName) {
+    if (journal.deleted) return 0;
+    const report = journal.tractorReport;
+    const reportDriver = report?.values?.driver;
+    let filled = 0;
+    for (const part of journal.parts) {
+      if (hasDriver(part.driver)) continue;
+      part.driver = hasDriver(reportDriver) && report.partIds.includes(part.id) ? reportDriver : defaultName;
+      filled++;
+    }
+    return filled;
   }
   const partDetailLimits = {driver:24, beneficiary:36, work:20};
-  function retainPartDetails(parts,previous) {
+  function retainPartDetails(parts,previous,keys = Object.keys(partDetailLimits)) {
     const byId = new Map(previous.map(part=>[part.id,part]));
     let retained = false;
     for (const part of parts) {
       const old = byId.get(part.id);
-      for (const key of Object.keys(partDetailLimits)) {
-        if (part[key] !== undefined || old?.[key] === undefined) continue;
+      for (const key of keys) {
+        const retain = key === 'driver' ? !hasDriver(part.driver) && hasDriver(old?.driver) :
+          part[key] === undefined && old?.[key] !== undefined;
+        if (!retain) continue;
         part[key] = old[key];
         retained = true;
       }
     }
     return retained;
   }
-  const api = { councilCharge, partDetailLimits, retainPartDetails, siteKey, clock, minutes, timeAt, meter, journalKey, findJournal, listed, validateSegment, totals };
+  const api = { hasDriver, fillMissingDrivers, councilCharge, partDetailLimits, retainPartDetails, siteKey, clock, minutes, timeAt, meter, journalKey, findJournal, listed, validateSegment, totals };
   if (typeof module === 'object') module.exports = api;
   else root.Hour = api;
 })(this);
