@@ -182,7 +182,7 @@ test('既存日誌の空欄を一括補完し、登録済みの名前と明細�
   const pdf = application({...saved,journals:[single]});
   await pdf.click('report-direct','old');
   assert.match(pdf.node('#report-sheet').innerHTML,/菊地 大輔/);
-  assert.match(pdf.node('#report-sheet').innerHTML,/2,000円 × 1.7時間 ＝ 3,400円/);
+  assert.match(pdf.node('#report-sheet').innerHTML.replace(/<[^>]+>/g,''),/2,000円 × 1.7時間 ＝ 3,400円/);
   assert.doesNotMatch(pdf.node('#report-sheet').innerHTML,/作業機械　|作業先　/);
   await pdf.click('open','old');
   assert.match(pdf.main.innerHTML,/2,000円 × 1.7時間 ＝ 3,400円/);

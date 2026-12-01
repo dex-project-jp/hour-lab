@@ -95,7 +95,7 @@ test('PDFにA4の1ページ、日本語フォント、原本の項目を収め�
   const fonts = resources.lookup(PDFLib.PDFName.of('Font'),PDFLib.PDFDict);
   const fontDict = fonts.lookup(fonts.keys()[0],PDFLib.PDFDict);
   assert.ok(fontDict.has(PDFLib.PDFName.of('ToUnicode')));
-  assert.equal(rendered.length,items.length);
+  assert.ok(rendered.length >= items.length);
   assert.ok(rendered.every(item=>item.value===undefined || item.y<=282 && item.x>=7 && item.x<=200));
   await assert.rejects(R.pdf(R.layout(base,{...report(),values:{...report().values,weather:'☀️'}}),
     PDFLib,fontkit,font),/表示できない文字/);
@@ -113,19 +113,22 @@ test('選択した作業の氏名・区分と協議会の式を未入力の帳�
   draft.values.notes = '点検済み\n給油あり\n確認済み\n整備済み\n異常なし\n記録済み';
   const items = R.layout(journal,draft);
   const text = items.map(item=>item.value);
-  for (const value of ['菊地 大輔','清和 農場','牧草収穫','鶴居協議会','2,000円 × 3.7時間 ＝ 7,400円','記録済み']) {
+  for (const value of ['菊地 大輔','清和 農場','牧草収穫','鶴居協議会','2,000円 × 3.7時間 ＝ 7,400円',draft.values.notes]) {
     assert.ok(text.includes(value),value);
   }
   assert.equal(R.reportData(journal,draft).total,H.totals({...journal,parts:[journal.parts[0]]}).total);
   const unchecked = R.layout({...journal,tsurui:false},draft).map(item=>item.value);
-  assert.ok(!unchecked.includes('鶴居協議会') && unchecked.includes('記録済み'));
+  assert.ok(!unchecked.includes('鶴居協議会') && unchecked.includes(draft.values.notes));
   const updated = {...journal,parts:[{...journal.parts[0],last:'4746.7'},journal.parts[1]]};
   assert.equal(R.reportData(updated,draft).tsurui,'2,000円 × 3.8時間 ＝ 7,600円');
   const font = fs.readFileSync(path.join(__dirname,'../vendor/NotoSansJP-Regular.ttf'));
   const rendered = [];
   const bytes = await R.pdf(items,PDFLib,fontkit,font,rendered);
   assert.equal((await PDFLib.PDFDocument.load(bytes)).getPageCount(),1);
-  assert.ok(rendered.filter(item=>item.y>=257 && item.x<134).every(item=>item.y<=280));
+  const amount = rendered.find(item=>item.emphasis==='7,400円');
+  assert.ok(amount.size>=5 && amount.y<265);
+  assert.equal(rendered.filter(item=>item.label==='特記事項').map(item=>item.value).join('\n'),draft.values.notes);
+  assert.ok(rendered.filter(item=>item.y>=257 && item.x<134).every(item=>item.y<=281.1));
 });
 
 test('旧日誌の受益者は作業先を使い、運転者と作業区分は空欄で、v1.3の日報に保存済みの名前は保持する',()=>{
@@ -177,4 +180,22 @@ test('協議会明細は保存単価を優先し、機械使用料と合計を�
     assert.equal(pdf.tsurui,'加算単価が未設定です。');
     assert.equal(pdf.total,null);
   }
+});
+
+test('長い氏名を罫線内で折り返し、収まらないメモは省略せず警告する',async()=>{
+  const font = fs.readFileSync(path.join(__dirname,'../vendor/NotoSansJP-Regular.ttf'));
+  const draft = report();
+  draft.values.driver = '北海道農業共同作業機械運転担当代表菊地大輔';
+  draft.values.beneficiary = '北海道東部地域農業機械共同利用事業組合清水農場作業受益者代表';
+  draft.values.notes = '作業機を点検した後、各部を清掃し、燃料を補給して格納しました。'.repeat(4);
+  const rendered = [];
+  await R.pdf(R.layout({...base,tsurui:true},draft),PDFLib,fontkit,font,rendered);
+  for (const [label,key] of [['運転者名','driver'],['受益者名','beneficiary'],['特記事項','notes']]) {
+    const lines = rendered.filter(item=>item.label===label);
+    assert.ok(lines.length>1,label);
+    assert.equal(lines.map(item=>item.value).join(''),draft.values[key]);
+    assert.ok(lines.every(item=>item.y>item.top && item.y<item.bottom));
+  }
+  draft.values.notes = Array(15).fill('点検').join('\n');
+  await assert.rejects(R.pdf(R.layout({...base,tsurui:true},draft),PDFLib,fontkit,font),/特記事項が帳票の欄に収まりません/);
 });

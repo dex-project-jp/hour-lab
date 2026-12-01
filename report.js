@@ -68,6 +68,9 @@
     const horizontal = (y,from=16,to=200) => line(from,y,to,y);
     const divider = (x,from,to) => line(x,from,x,to);
     const boxText = (value,left,right,y,size,align) => text(value,left+1,y,right-left-2,size,align);
+    const block = (value,left,right,top,bottom,size,label,align='center',maxLines=2) => {
+      if (value) items.push({value,x:left+1,y:bottom,width:right-left-2,size,align,top,bottom,label,maxLines});
+    };
 
     text('トラクター運転日報',16,25,184,7);
     horizontal(29,59,157);
@@ -78,14 +81,14 @@
     divider(200,35,282);
 
     [64,75,90,105,130,147].forEach(x=>divider(x,35,48));
-    boxText(imperialDate(journal.day),16,64,43,4);
+    boxText(imperialDate(journal.day),16,64,43.5,5.5);
     [['天','候',64,75],['管理','番号',90,105],['運転','者名',130,147]].forEach(([a,b,l,r])=>{
       boxText(a,l,r,40.5);
       boxText(b,l,r,44.5);
     });
     boxText(v.weather,75,90,43);
     boxText(v.number,105,130,43);
-    boxText(H.hasDriver(v.driver) ? v.driver : commonName(journal,report.partIds,'driver'),147,200,43,3.6);
+    block(H.hasDriver(v.driver) ? v.driver : commonName(journal,report.partIds,'driver'),147,200,35.7,47.2,6,'運転者名');
 
     horizontal(86,29);
     divider(29,48,125);
@@ -117,17 +120,17 @@
         text('前',x,y+3.8,7,2.7);
         text('後',x,y+9.2,7,2.7);
         const [hh,mm] = time ? time.split(':') : ['',''];
-        boxText(hh,x+7,x+18,y+8,4);
+        boxText(hh,x+7,x+18,y+8.4,5.8);
         boxText('時',x+18,x+24,y+8);
-        boxText(mm,x+24,x+35,y+8,4);
+        boxText(mm,x+24,x+35,y+8.4,5.8);
         boxText('分',x+35,x+43,y+8);
       }
-      boxText(row ? hours(row.mins).join(':') : '',167,200,y+8,4);
+      boxText(row ? hours(row.mins).join(':') : '',167,200,y+8.4,5.8);
       boxText('始',54,64,m+8);
-      boxText(row && decimal(H.meter(row.first)),64,111,m+8,4.2);
+      boxText(row && decimal(H.meter(row.first)),64,111,m+8.6,5.8);
       boxText('〜終',111,124,m+8);
-      boxText(row && decimal(H.meter(row.last)),124,167,m+8,4.2);
-      boxText(row && decimal(row.tenths),167,200,m+8,4.2);
+      boxText(row && decimal(H.meter(row.last)),124,167,m+8.6,5.8);
+      boxText(row && decimal(row.tenths),167,200,m+8.6,5.8);
     }
 
     divider(68,125,245);
@@ -158,13 +161,13 @@
       boxText(s,l,r,146,2.3,'right'));
     const duration = (mins,y) => {
       const [hh,mm] = hours(mins);
-      boxText(hh,68,82,y,4);
-      boxText(mm,82,96,y,4);
+      boxText(hh,68,82,y,5.1);
+      boxText(mm,82,96,y,5.1);
     };
     const runtime = (tenths,y) => {
       const [whole,fraction] = decimal(tenths).split('.');
-      boxText(whole + '.',96,109,y,3.8,'right');
-      boxText(fraction,109,122,y,3.8,'left');
+      boxText(whole + '.',96,109,y,5.1,'right');
+      boxText(fraction,109,122,y,5.1,'left');
     };
     const fuel = (key,l,r) => {
       const values = rows.map(row=>row.input[key]).filter(value=>value !== '' && value != null);
@@ -173,7 +176,7 @@
     rows.forEach((row,i)=>{
       const y = 153+i*15;
       const input = row.input;
-      boxText(input.work || row.work,16,68,y,3.6);
+      boxText(input.work || row.work,16,68,y,5.2);
       duration(row.mins,y);
       runtime(row.tenths,y);
       boxText(input.bales,122,146,y,3.5,'right');
@@ -192,32 +195,60 @@
       ['Ⓐ',totals.operatorFee,68,96],['Ⓑ',totals.machineFee,96,122],['Ⓒ',extra,122,146]
     ]) {
       boxText(label,l,r,221,3,'left');
-      boxText(money(value),l,r,228.2,3.6,'right');
+      boxText(money(value),l,r,228.4,5.6,'right');
     }
     divider(134,231,282);
     divider(146,231,245);
     boxText('金 額 合 計',16,68,240,3.6);
     boxText(report.includeExtra ? 'Ⓐ＋Ⓑ＋Ⓒ' : 'Ⓐ＋Ⓑ',68,134,235,3,'left');
-    boxText(money(total),68,134,242,4.4,'right');
+    boxText(money(total),68,134,242.5,6.7,'right');
     boxText('軽油',134,146,236,2.7);
     boxText('合計',134,146,241,2.7);
     fuel('exempt',146,160);
     fuel('taxed',160,174);
     boxText('特記作業及修理等',16,134,251,3.6,'left');
-    const notes = (v.notes || '').split('\n');
-    if (notes.length > 6) throw Error('特記事項は6行以内にしてください。');
-    notes.forEach((row,i)=>boxText(row,16,134,257+i*(tsurui?3.45:4.6),tsurui?3.05:3.3,'left'));
     if (tsurui) {
-      boxText('鶴居協議会',16,49,280,3.25,'left');
-      boxText(tsurui,49,134,280,3.25,'left');
+      boxText('鶴居協議会',16,134,257.1,5,'left');
+      items.at(-1).emphasis = '鶴居協議会';
+      boxText(tsurui,16,134,264.2,6.1,'left');
+      const amount = tsurui.split(' ＝ ')[1];
+      if (amount) items.at(-1).emphasis = amount;
     }
+    block(v.notes,16,134,tsurui?266.3:253,281.1,4,'特記事項','left',Infinity);
     divider(146,245,282);
     horizontal(255,146);
     vertical('受益者名',137,252,7.6,3.7);
     boxText('利用組合',178,200,251,3,'right');
     boxText(v.association,146,178,251,3);
-    boxText(v.beneficiary || commonName(journal,report.partIds,'beneficiary'),146,200,270,4.4);
+    block(v.beneficiary || commonName(journal,report.partIds,'beneficiary'),146,200,256.5,280.5,6.4,'受益者名');
     return items;
+  }
+
+  function fitBlock(item, measure) {
+    const paragraphs = item.value.split(/\r?\n/);
+    for (let size = item.size; size >= 2.24; size = Math.max(2.24, size - .15)) {
+      const lines = [];
+      for (const paragraph of paragraphs) {
+        let line = '';
+        for (const char of paragraph) {
+          if (line && measure(line + char,size) > item.width) {
+            lines.push(line);
+            line = '';
+          }
+          line += char;
+        }
+        lines.push(line);
+      }
+      const step = size * 1.06;
+      const height = size * 1.14 + step * (lines.length - 1);
+      if (lines.length <= item.maxLines && height <= item.bottom - item.top) {
+        const inset = item.align === 'left' ? 0 : (item.bottom - item.top - height) / 2;
+        return lines.flatMap((value,index)=>value ? [{...item,value,size,
+          y:item.top + inset + size*.89 + step*index}] : []);
+      }
+      if (size === 2.24) break;
+    }
+    throw Error(`${item.label}が帳票の欄に収まりません。内容を確認してください。`);
   }
 
   async function pdf(items, PDFLib, fontkit, fontBytes, rendered = []) {
@@ -230,7 +261,9 @@
     const pt = mm => mm*72/25.4;
     const page = doc.addPage(a4.map(pt));
     const y = mm => pt(a4[1]-mm);
-    for (const item of items) {
+    const measure = (value,size) => font.widthOfTextAtSize(value,pt(size)) / pt(1);
+    const placed = items.flatMap(item=>item.label ? fitBlock(item,measure) : [item]);
+    for (const item of placed) {
       if (item.value === undefined) {
         rendered.push(item);
         page.drawLine({start:{x:pt(item.x1),y:y(item.y1)},end:{x:pt(item.x2),y:y(item.y2)},thickness:pt(0.22)});
@@ -241,12 +274,21 @@
       }
       const desired = pt(item.size);
       const size = Math.min(desired, desired*pt(item.width)/font.widthOfTextAtSize(item.value,desired));
-      if (size < pt(2.25)) throw Error('帳票の欄に収まりません。「' + item.value + '」を短くしてください。');
+      if (size < pt(item.label ? 2.24 : 2.25)) throw Error('帳票の欄に収まりません。「' + item.value + '」を短くしてください。');
       const width = font.widthOfTextAtSize(item.value,size);
       const slack = pt(item.width)-width;
       const offset = item.align === 'right' ? slack : item.align === 'center' ? slack/2 : 0;
       rendered.push({...item,x:item.x+offset/pt(1),size:size/pt(1)});
-      page.drawText(item.value,{x:pt(item.x)+offset,y:y(item.y),size,font});
+      const origin = pt(item.x)+offset;
+      const prefix = item.emphasis ? item.value.slice(0,-item.emphasis.length) : item.value;
+      const draw = (value,x) => page.drawText(value,{x,y:y(item.y),size,font});
+      if (prefix) draw(prefix,origin);
+      if (item.emphasis) {
+        page.pushOperators(PDFLib.pushGraphicsState(),PDFLib.setLineWidth(pt(.16)),
+          PDFLib.setTextRenderingMode(PDFLib.TextRenderingMode.FillAndOutline));
+        draw(item.emphasis,origin+font.widthOfTextAtSize(prefix,size));
+        page.pushOperators(PDFLib.popGraphicsState());
+      }
     }
     return doc.save();
   }
